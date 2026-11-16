@@ -1,0 +1,161 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** Mirrors brain::Settings in Rust. The API key is never part of it. */
+export interface Settings {
+  provider: string;
+  base_url: string;
+  model: string;
+  share_apps: boolean;
+}
+
+export interface Preset {
+  id: string;
+  label: string;
+  baseUrl: string;
+  needsKey: boolean;
+  defaultModel?: string;
+  modelHint: string;
+}
+
+export const PRESETS: Preset[] = [
+  {
+    id: "anthropic",
+    label: "Anthropic (Claude)",
+    baseUrl: "https://api.anthropic.com/v1",
+    needsKey: true,
+    defaultModel: "claude-opus-5-5",
+    modelHint: "claude-opus-5-5",
+  },
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", needsKey: true, modelHint: "ກົດ ↻ ເພື່ອເລືອກ model" },
+  {
+    id: "ollama",
+    label: "Ollama (ໃນເຄື່ອງ)",
+    baseUrl: "http://localhost:11434/v1",
+    needsKey: false,
+    modelHint: "ຊື່ model ທີ່ pull ໄວ້ແລ້ວ",
+  },
+  {
+    id: "lmstudio",
+    label: "LM Studio (ໃນເຄື່ອງ)",
+    baseUrl: "http://localhost:1234/v1",
+    needsKey: false,
+    modelHint: "model ທີ່ໂຫຼດໄວ້ໃນ LM Studio",
+  },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", needsKey: true, modelHint: "ກົດ ↻ ເພື່ອເລືອກ model" },
+  { id: "nvidia", label: "NVIDIA", baseUrl: "https://integrate.api.nvidia.com/v1", needsKey: true, modelHint: "ກົດ ↻ ເພື່ອເລືອກ model" },
+  { id: "custom", label: "ອື່ນໆ (OpenAI-compatible)", baseUrl: "", needsKey: false, modelHint: "model id" },
+];
+
+export function presetOf(id: string): Preset {
+  return PRESETS.find((p) => p.id === id) ?? PRESETS[PRESETS.length - 1];
+}
+
+export function defaultSettings(id = "anthropic"): Settings {
+  const p = presetOf(id);
+  return { provider: p.id, base_url: p.baseUrl, model: p.defaultModel ?? "", share_apps: true };
+}
+
+/** Poses the model may ask for with a [pose:NAME] tag. */
+export const POSES = ["idle", "dance", "music", "sit", "perch", "laydown", "sleep"] as const;
+export type Pose = (typeof POSES)[number];
+export function isPose(x: unknown): x is Pose {
+  return typeof x === "string" && (POSES as readonly string[]).includes(x);
+}
+
+// ---------------------------------------------------------------- commands
+
+export interface Reply {
+  text: string;
+  pose: string | null;
+  /** Being read aloud; keep talking until voice-speaking turns false. */
+  spoken: boolean;
+  /** Extra note for the user (stopped, tools unavailable, step limit). */
+  notice: string | null;
+}
+
+export const brain = {
+  send: (text: string, localTime: string, images: { media_type: string; base64: string }[] = []) =>
+    invoke<Reply>("chat_send", { text, localTime, images: images.length ? images : null }),
+  /** true / false, or null when the model doesn't say. */
+  canSee: () => invoke<boolean | null>("model_can_see").catch(() => null),
+  getSettings: () => invoke<{ settings: Settings | null; has_key: boolean }>("get_settings"),
+  hasKey: (provider: string) => invoke<boolean>("has_key", { provider }),
+  saveSettings: (settings: Settings, apiKey?: string) =>
+    invoke<void>("save_settings", { settings, apiKey: apiKey || null }),
+  /** One tiny request with these settings; resolves to her greeting. */
+  test: (settings: Settings, apiKey?: string) => invoke<string>("brain_test", { settings, apiKey: apiKey || null }),
+  forgetKey: (provider: string) => invoke<void>("forget_key", { provider }),
+  listModels: (settings: Settings, apiKey?: string) =>
+    invoke<string[]>("list_models", { settings, apiKey: apiKey || null }),
+  lastReply: () => invoke<string | null>("last_reply"),
+  resetMemory: () => invoke<void>("reset_memory"),
+  openMemories: () => invoke<void>("open_memories"),
+};
+
+/** e.g. "Sunday 16 November, 22:10" in the user's own time zone. */
+export function localTimeString(): string {
+  return new Date().toLocaleString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// ---------------------------------------------------------------- errors
+
+interface BrainError {
+  kind: string;
+  detail?: string;
+}
+
+function isBrainError(e: unknown): e is BrainError {
+  return typeof e === "object" && e !== null && typeof (e as BrainError).kind === "string";
+}
+
+export function errorKind(e: unknown): string | null {
+  return isBrainError(e) ? e.kind : null;
+}
+
+/** Plain-language (Lao) explanation of a failed request. */
+export function errorText(e: unknown): string {
+  if (!isBrainError(e)) return `ມີບັນຫາ: ${String(e)}`;
+  const d = e.detail ?? "";
+  switch (e.kind) {
+    case "not_configured":
+      return "ຍັງບໍ່ໄດ້ເລືອກ AI ເທື່ອ ⚙️ ຕັ້ງຄ່າກ່ອນເດີ້";
+    case "missing_key":
+      return "ຍັງບໍ່ມີ API key 🔑 ໃສ່ໃນໜ້າຕັ້ງຄ່າກ່ອນເດີ້";
+    case "bad_key":
+      return "API key ບໍ່ຖືກຕ້ອງ ຫຼື ໝົດອາຍຸແລ້ວ 😣 ກວດເບິ່ງໃນໜ້າຕັ້ງຄ່າ";
+    case "quota":
+      return "ເງິນ ຫຼື ໂຄຕ້າໃນບັນຊີ AI ໝົດແລ້ວ 💸 ເຕີມກ່ອນ ຫຼື ປ່ຽນໄປໃຊ້ Ollama ໃນເຄື່ອງ";
+    case "rate_limited":
+      return "ລົມໄວໂພດ ຂໍພັກຈັກໜ່ອຍ ແລ້ວລອງໃໝ່ເດີ້ 😮‍💨";
+    case "offline":
+      return "ເຊື່ອມອິນເຕີເນັດບໍ່ໄດ້ 📡 ກວດເບິ່ງເນັດກ່ອນເດີ້";
+    case "local_server_down":
+      return d === "Ollama"
+        ? "Ollama ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດແອັບ Ollama (ຫຼື ພິມ ollama serve) ແລ້ວລອງໃໝ່"
+        : `${d} ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດ server ກ່ອນ ແລ້ວລອງໃໝ່`;
+    case "model_not_found":
+      return `ບໍ່ພົບ model "${d}" 🤔 ກວດຊື່ໃນໜ້າຕັ້ງຄ່າ (Ollama: ollama pull ${d || "<model>"})`;
+    case "server_busy":
+      return "ເຊີບເວີ AI ຫຍຸ້ງຢູ່ ⏳ ລອງໃໝ່ອີກເທື່ອເດີ້";
+    case "images_unsupported":
+      return "model ນີ້ເບິ່ງຮູບບໍ່ໄດ້ 🖼️ ລອງ model ທີ່ເຫັນຮູບ (ເຊັ່ນ gemma3, Claude)";
+    case "tools_unsupported":
+      return "model ນີ້ໃຊ້ tool ບໍ່ໄດ້ 🛠️";
+    case "refused":
+      return "ອັນນີ້ຂໍບໍ່ຕອບເດີ້ 🙏";
+    default:
+      return `ມີບັນຫາ: ${d || e.kind}`;
+  }
+}
+
+/** Errors that the settings panel can fix. */
+export function needsSettings(e: unknown): boolean {
+  const k = errorKind(e);
+  return k === "not_configured" || k === "missing_key" || k === "bad_key" || k === "model_not_found";
+}

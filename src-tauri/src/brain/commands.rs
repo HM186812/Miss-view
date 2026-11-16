@@ -1,0 +1,562 @@
+//! Tauri commands the UI calls. Streamed text goes out as "reply-chunk" events.
+
+use super::errors::{classify, BrainError};
+use super::filter::ReplyFilter;
+use super::memory::Memory;
+use super::usage::{self, Usage};
+use super::{make_provider, prompt, secrets, ChatRequest, Msg, Role, Settings, ToolResult};
+use crate::tools::{self, ToolState};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+const REPLY_MAX_TOKENS: u32 = 4000;
+const SUMMARY_MAX_TOKENS: u32 = 2000;
+
+pub struct BrainState {
+    mem: Mutex<Memory>,
+    http: reqwest::Client,
+    busy: AtomicBool,
+    summarizing: AtomicBool,
+    /// Latest rate limits each provider reported.
+    limits: Mutex<std::collections::HashMap<String, usage::RateLimits>>,
+}
+
+impl BrainState {
+    pub fn new(mem: Memory) -> Self {
+        let _ = mem.ensure_memories_file();
+        Self {
+            mem: Mutex::new(mem),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .build()
+                .unwrap_or_default(),
+            busy: AtomicBool::new(false),
+            summarizing: AtomicBool::new(false),
+            limits: Mutex::new(Default::default()),
+        }
+    }
+
+    /// Answering a message right now.
+    pub fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst)
+    }
+
+    fn mem(&self) -> std::sync::MutexGuard<'_, Memory> {
+        self.mem.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+/// Brain settings from the store (moved there from the old SQLite kv on first read).
+fn brain_settings(app: &AppHandle, mem: &Memory) -> Option<Settings> {
+    crate::settings::load(app, "brain").or_else(|| {
+        let old = mem.settings()?;
+        let _ = crate::settings::save(app, "brain", &old);
+        Some(old)
+    })
+}
+
+/// Cloud providers need a key; local servers and custom endpoints may not.
+fn needs_key(provider: &str) -> bool {
+    matches!(provider, "anthropic" | "openai" | "openrouter" | "nvidia")
+}
+
+/// Clears the busy flag however the turn ends.
+struct BusyGuard<'a>(&'a AtomicBool);
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+#[derive(Serialize)]
+pub struct ReplyDto {
+    text: String,
+    pose: Option<String>,
+    /// The reply is being read aloud; the UI keeps the talk pose until
+    /// `voice-speaking` turns false.
+    spoken: bool,
+    /// Something to tell the user besides the reply (Lao), e.g. tools were skipped.
+    notice: Option<String>,
+}
+
+/// Send one message and stream the reply. `local_time` comes from the UI,
+/// which knows the user's locale and time zone.
+#[tauri::command]
+pub async fn chat_send(
+    app: AppHandle,
+    state: State<'_, BrainState>,
+    text: String,
+    local_time: String,
+    images: Option<Vec<super::ImageData>>,
+) -> Result<ReplyDto, BrainError> {
+    let images = images.unwrap_or_default();
+    if images.len() > MAX_IMAGES {
+        return Err(BrainError::Other(format!("at most {MAX_IMAGES} pictures per message")));
+    }
+    if state.busy.swap(true, Ordering::SeqCst) {
+        return Err(BrainError::Other("still answering the last message".into()));
+    }
+    let _guard = BusyGuard(&state.busy);
+
+    let (settings, mut req) = {
+        let mem = state.mem();
+        let settings = brain_settings(&app, &mem).ok_or(BrainError::NotConfigured)?;
+        let apps = if settings.share_apps { crate::ledges::open_app_names() } else { Vec::new() };
+        let mut messages = mem.recent().map_err(|e| BrainError::Other(e.to_string()))?;
+        let mut turn = Msg::new(Role::User, prompt::user_turn(&text, &local_time, &apps));
+        turn.images = images.clone();
+        messages.push(turn);
+        let req = ChatRequest {
+            system_stable: prompt::STABLE.to_string(),
+            system_memory: {
+                // Memories, summary, then the installed skills (all change rarely).
+                let mut m = prompt::memory_block(&mem.memories(), &mem.summary());
+                let skills = crate::skills::prompt_block(&app);
+                if !skills.is_empty() {
+                    if !m.is_empty() {
+                        m.push_str("
+
+");
+                    }
+                    m.push_str(&skills);
+                }
+                m
+            },
+            messages,
+            max_tokens: REPLY_MAX_TOKENS,
+            tools: Vec::new(),
+        };
+        (settings, req)
+    };
+
+    let key = secrets::get(&settings.provider);
+    if key.is_none() && needs_key(&settings.provider) {
+        return Err(BrainError::MissingKey);
+    }
+    let provider = make_provider(state.http.clone(), &settings, key);
+    let tool_state = app.state::<ToolState>();
+    req.tools = tool_state.offered();
+    let task = tools::TaskGuard::begin(&app);
+
+    let filter = Mutex::new(ReplyFilter::default());
+    let speech = crate::voice::ReplySpeech::begin(&app);
+    // Rounds after the first start on a new line in the bubble.
+    let need_sep = AtomicBool::new(false);
+    let emit_app = app.clone();
+    let on_chunk = |chunk: String| {
+        let visible = filter.lock().map(|mut f| f.push(&chunk)).unwrap_or_default();
+        if !visible.is_empty() {
+            if need_sep.swap(false, Ordering::SeqCst) {
+                let _ = emit_app.emit("reply-chunk", "\n".to_string());
+            }
+            speech.push(&visible);
+            let _ = emit_app.emit("reply-chunk", visible);
+        }
+    };
+
+    let mut used = Usage::default();
+    let mut texts: Vec<String> = Vec::new();
+    let mut pose = None;
+    let mut actions: Vec<String> = Vec::new();
+    let mut notice = None;
+    let mut step = 0usize;
+    let mut rounds = 0usize;
+    loop {
+        let result = tokio::select! {
+            r = provider.chat(req.clone(), &on_chunk) => Some(r),
+            _ = until_cancelled(&tool_state) => None,
+        };
+        let reply = match result {
+            None => {
+                notice = Some(STOPPED.to_string());
+                break;
+            }
+            Some(Ok(r)) => {
+                used.add(&r.usage);
+                remember_limits(&app, &state, &settings.provider, r.limits.clone());
+                r
+            }
+            Some(Err(e)) => match classify(&e) {
+                // Small local models often can't take tools: chat without them.
+                BrainError::ToolsUnsupported if !req.tools.is_empty() => {
+                    req.tools.clear();
+                    notice = Some(NO_TOOLS.to_string());
+                    continue;
+                }
+                err => {
+                    speech.cancel();
+                    if texts.is_empty() && actions.is_empty() {
+                        return Err(err);
+                    }
+                    // Keep what was already done and said.
+                    notice = Some(format!("({err})"));
+                    break;
+                }
+            },
+        };
+        if let Some(tail) = filter.lock().ok().map(|mut f| f.finish()).filter(|t| !t.is_empty()) {
+            speech.push(&tail);
+            let _ = app.emit("reply-chunk", tail);
+        }
+        let (clean, p) = ReplyFilter::clean(&reply.text);
+        if !clean.is_empty() {
+            texts.push(clean);
+            need_sep.store(true, Ordering::SeqCst);
+        }
+        pose = p.or(pose);
+
+        if reply.calls.is_empty() {
+            break;
+        }
+        if rounds >= tools::MAX_ROUNDS {
+            notice = Some(TOO_MANY_STEPS.to_string());
+            break;
+        }
+        rounds += 1;
+
+        // Assistant turn exactly as sent, then all results in one user turn.
+        let mut asst = Msg::new(Role::Assistant, reply.text.clone());
+        asst.calls = reply.calls.clone();
+        asst.raw = reply.raw.clone();
+        req.messages.push(asst);
+        let mut results = Msg::new(Role::User, "");
+        // Small models sometimes repeat the same call: run it once.
+        let mut seen: Vec<(String, String, ToolResult)> = Vec::new();
+        for call in &reply.calls {
+            let key = (call.name.clone(), format!("{:?}", call.input));
+            if let Some((_, _, prev)) = seen.iter().find(|(n, i, _)| (n, i) == (&key.0, &key.1)) {
+                results.results.push(ToolResult { call_id: call.id.clone(), ..prev.clone() });
+                continue;
+            }
+            step += 1;
+            let r = if reply.truncated {
+                // Output was cut off at max_tokens: the arguments may be incomplete.
+                ToolResult {
+                    call_id: call.id.clone(),
+                    text: "Your output was cut off, so this call was not run. Try again with shorter arguments.".into(),
+                    image: None,
+                    is_error: true,
+                }
+            } else {
+                tools::run_call(&app, &task, call, step, &local_time).await
+            };
+            let what = call.input.as_ref().map(|i| tools::describe(&call.name, i)).unwrap_or_else(|_| call.name.clone());
+            actions.push(format!("{what} → {}", if r.is_error { "failed" } else { "ok" }));
+            seen.push((key.0, key.1, r.clone()));
+            results.results.push(r);
+        }
+        req.messages.push(results);
+        if tool_state.cancelled() {
+            notice = Some(STOPPED.to_string());
+            break;
+        }
+    }
+    drop(task);
+    if let Some(tail) = filter.lock().ok().map(|mut f| f.finish()).filter(|t| !t.is_empty()) {
+        speech.push(&tail);
+    }
+    speech.finish();
+
+    let clean = texts.join("\n");
+    {
+        // History keeps a short note of what was done, so the next turn knows.
+        let mut saved = clean.clone();
+        if !actions.is_empty() {
+            saved.push_str(&format!("\n\n(actions: {})", actions.join("; ")));
+        }
+        let mem = state.mem();
+        let save = || -> rusqlite::Result<()> {
+            // History keeps text only; note that pictures were shown.
+            let said = if images.is_empty() { text.clone() } else { format!("{text}
+
+(sent {} picture(s))", images.len()) };
+            mem.add(Role::User, said.trim())?;
+            if !saved.trim().is_empty() {
+                mem.add(Role::Assistant, saved.trim())?;
+            }
+            Ok(())
+        };
+        save().map_err(|e| BrainError::Other(e.to_string()))?;
+    }
+    if !used.is_empty() {
+        let _ = state.mem().add_usage(&settings.provider, &settings.model, &used);
+    }
+    maybe_summarize(app, settings);
+    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice })
+}
+
+const STOPPED: &str = "⏹ ຢຸດແລ້ວ";
+/// Pictures per message.
+const MAX_IMAGES: usize = 4;
+const NO_TOOLS: &str = "model ນີ້ໃຊ້ tool ບໍ່ໄດ້ ເລີຍລົມຢ່າງດຽວ (ລອງ qwen3 ຫຼື llama3.2 ຖ້າຢາກໃຫ້ລາວເຮັດວຽກໃຫ້)";
+const TOO_MANY_STEPS: &str = "ຢຸດໄວ້ກ່ອນ: ເກີນ 10 ຂັ້ນຕໍ່ຄຳສັ່ງ";
+
+async fn until_cancelled(t: &ToolState) {
+    while !t.cancelled() {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// Keep the newest rate limits per provider (also in the settings store, so
+/// the last known numbers survive a restart).
+fn remember_limits(app: &AppHandle, state: &BrainState, provider: &str, limits: Option<usage::RateLimits>) {
+    let Some(l) = limits else { return };
+    let mut all = state.limits.lock().unwrap_or_else(|p| p.into_inner());
+    all.insert(provider.to_string(), l);
+    let _ = crate::settings::save(app, "ratelimits", &*all);
+}
+
+#[derive(Serialize)]
+pub struct UsageRow {
+    ts: i64,
+    provider: String,
+    model: String,
+    #[serde(flatten)]
+    usage: Usage,
+    /// Estimated USD, when the model's price is known.
+    cost: Option<f64>,
+}
+
+#[derive(Serialize)]
+pub struct Credits {
+    total: f64,
+    used: f64,
+    remaining: f64,
+}
+
+#[derive(Serialize)]
+pub struct UsageView {
+    provider: Option<String>,
+    model: Option<String>,
+    /// What the current provider last said about its limits.
+    limits: Option<usage::RateLimits>,
+    rows: Vec<UsageRow>,
+    /// Account balance, where the provider has an API for it (OpenRouter).
+    credits: Option<Credits>,
+}
+
+/// Usage page: requests since `since` (unix seconds), limits, credits.
+#[tauri::command]
+pub async fn usage_get(app: AppHandle, state: State<'_, BrainState>, since: i64) -> Result<UsageView, String> {
+    let settings = brain_settings(&app, &state.mem());
+    let rows = state
+        .mem()
+        .usage_since(since)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(ts, provider, model, usage)| UsageRow { cost: usage::cost(&model, &usage), ts, provider, model, usage })
+        .collect();
+    let limits = {
+        let mut all = state.limits.lock().unwrap_or_else(|p| p.into_inner());
+        if all.is_empty() {
+            if let Some(saved) = crate::settings::load::<std::collections::HashMap<String, usage::RateLimits>>(&app, "ratelimits") {
+                *all = saved;
+            }
+        }
+        settings.as_ref().and_then(|s| all.get(&s.provider).cloned())
+    };
+    let credits = match settings.as_ref() {
+        Some(s) if s.provider == "openrouter" => match secrets::get("openrouter") {
+            Some(key) => openrouter_credits(&state.http, &key).await,
+            None => None,
+        },
+        _ => None,
+    };
+    Ok(UsageView {
+        provider: settings.as_ref().map(|s| s.provider.clone()),
+        model: settings.as_ref().map(|s| s.model.clone()),
+        limits,
+        rows,
+        credits,
+    })
+}
+
+async fn openrouter_credits(http: &reqwest::Client, key: &str) -> Option<Credits> {
+    let v: serde_json::Value = http
+        .get("https://openrouter.ai/api/v1/credits")
+        .bearer_auth(key)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let total = v.pointer("/data/total_credits")?.as_f64()?;
+    let used = v.pointer("/data/total_usage")?.as_f64()?;
+    Some(Credits { total, used, remaining: total - used })
+}
+
+/// Fold messages that slid out of the window into the summary, in the background.
+fn maybe_summarize(app: AppHandle, settings: Settings) {
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<BrainState>();
+        if state.summarizing.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let result: anyhow::Result<()> = async {
+            let Some((lines, upto, old)) = ({
+                let mem = state.mem();
+                mem.due_for_summary()?.map(|(l, u)| (l, u, mem.summary()))
+            }) else {
+                return Ok(());
+            };
+            let provider = make_provider(state.http.clone(), &settings, secrets::get(&settings.provider));
+            let req = ChatRequest {
+                system_stable: prompt::SUMMARIZER.to_string(),
+                system_memory: String::new(),
+                messages: vec![Msg::new(Role::User, prompt::summarize_request(&old, &lines))],
+                max_tokens: SUMMARY_MAX_TOKENS,
+                tools: Vec::new(),
+            };
+            let reply = provider.chat(req, &|_| {}).await?;
+            if !reply.usage.is_empty() {
+                let _ = state.mem().add_usage(&settings.provider, &settings.model, &reply.usage);
+            }
+            let (summary, _) = ReplyFilter::clean(&reply.text);
+            if !summary.is_empty() {
+                state.mem().set_summary(&summary, upto)?;
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(e) = result {
+            eprintln!("summary failed (will retry after the next message): {e}");
+        }
+        state.summarizing.store(false, Ordering::SeqCst);
+    });
+}
+
+#[derive(Serialize)]
+pub struct SettingsView {
+    settings: Option<Settings>,
+    /// Whether a key is stored for the current provider (the key itself never leaves Rust).
+    has_key: bool,
+}
+
+#[tauri::command]
+pub fn get_settings(app: AppHandle, state: State<'_, BrainState>) -> SettingsView {
+    let settings = brain_settings(&app, &state.mem());
+    let has_key = settings.as_ref().is_some_and(|s| secrets::get(&s.provider).is_some());
+    SettingsView { settings, has_key }
+}
+
+#[tauri::command]
+pub fn has_key(provider: String) -> bool {
+    secrets::get(&provider).is_some()
+}
+
+/// Save settings; a non-empty `api_key` goes to the OS keychain.
+#[tauri::command]
+pub fn save_settings(
+    app: AppHandle,
+    settings: Settings,
+    api_key: Option<String>,
+) -> Result<(), String> {
+    if let Some(key) = api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
+        secrets::set(&settings.provider, key)?;
+    }
+    crate::settings::save(&app, "brain", &settings)
+}
+
+/// Can the configured model look at pictures? Some(false) = known not to
+/// (Ollama reports its capabilities), None = can't tell (try and see).
+#[tauri::command]
+pub async fn model_can_see(app: AppHandle, state: State<'_, BrainState>) -> Result<Option<bool>, String> {
+    let Some(settings) = brain_settings(&app, &state.mem()) else { return Ok(None) };
+    if settings.is_anthropic() {
+        return Ok(Some(true));
+    }
+    if settings.provider != "ollama" {
+        return Ok(None);
+    }
+    let base = settings.base_url.trim_end_matches('/').trim_end_matches("/v1");
+    let resp = state
+        .http
+        .post(format!("{base}/api/show"))
+        .json(&serde_json::json!({ "model": settings.model }))
+        .send()
+        .await;
+    let Ok(resp) = resp else { return Ok(None) };
+    let v: serde_json::Value = resp.json().await.unwrap_or_default();
+    Ok(v.get("capabilities")
+        .and_then(|c| c.as_array())
+        .map(|caps| caps.iter().any(|c| c.as_str() == Some("vision"))))
+}
+
+/// "Test" button: one tiny request with these settings (typed key, else the
+/// stored one). Nothing is saved to the conversation.
+#[tauri::command]
+pub async fn brain_test(
+    state: State<'_, BrainState>,
+    settings: Settings,
+    api_key: Option<String>,
+) -> Result<String, BrainError> {
+    let key = api_key
+        .filter(|k| !k.trim().is_empty())
+        .map(|k| k.trim().to_string())
+        .or_else(|| secrets::get(&settings.provider));
+    if key.is_none() && needs_key(&settings.provider) {
+        return Err(BrainError::MissingKey);
+    }
+    let provider = make_provider(state.http.clone(), &settings, key);
+    let req = ChatRequest {
+        system_stable: "Reply with one short friendly greeting in Lao, at most 8 words.".into(),
+        system_memory: String::new(),
+        messages: vec![Msg::new(Role::User, "ສະບາຍດີ")],
+        max_tokens: 1000,
+        tools: Vec::new(),
+    };
+    let reply = provider.chat(req, &|_| {}).await.map_err(|e| classify(&e))?;
+    let (text, _) = ReplyFilter::clean(&reply.text);
+    Ok(if text.is_empty() { "✓".into() } else { text })
+}
+
+#[tauri::command]
+pub fn forget_key(provider: String) -> Result<(), String> {
+    secrets::delete(&provider)
+}
+
+/// Available models for the settings picker. Uses the typed key if given, else the stored one.
+#[tauri::command]
+pub async fn list_models(
+    state: State<'_, BrainState>,
+    settings: Settings,
+    api_key: Option<String>,
+) -> Result<Vec<String>, BrainError> {
+    let key = api_key
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| secrets::get(&settings.provider));
+    if settings.is_anthropic() {
+        let key = key.ok_or(BrainError::MissingKey)?;
+        super::anthropic::list_models(&state.http, &settings.base_url, &key).await
+    } else {
+        super::openai::list_models(&state.http, &settings.base_url, key.as_deref()).await
+    }
+}
+
+#[tauri::command]
+pub fn last_reply(state: State<'_, BrainState>) -> Option<String> {
+    state.mem().last_reply()
+}
+
+/// Forget the conversation and its summary. memories.md is left alone.
+#[tauri::command]
+pub fn reset_memory(state: State<'_, BrainState>) -> Result<(), String> {
+    state.mem().clear().map_err(|e| e.to_string())
+}
+
+/// Open memories.md in the user's default editor.
+#[tauri::command]
+pub fn open_memories(app: AppHandle, state: State<'_, BrainState>) -> Result<(), String> {
+    let path = {
+        let mem = state.mem();
+        mem.ensure_memories_file().map_err(|e| e.to_string())?;
+        mem.memories_path().to_string_lossy().into_owned()
+    };
+    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+}

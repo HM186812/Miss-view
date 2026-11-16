@@ -1,0 +1,233 @@
+//! End-to-end checks of both adapters against a fake local HTTP server
+//! (no network, no API key needed).
+
+use super::anthropic::Anthropic;
+use super::errors::{classify, BrainError};
+use super::openai::OpenAiCompat;
+use super::{ChatRequest, Msg, Provider, Role};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
+/// Serve one HTTP response, returning the base URL and the captured request.
+fn fake_server(status: &str, content_type: &str, body: &str) -> (String, Arc<Mutex<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let response = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let seen = Arc::new(Mutex::new(String::new()));
+    let seen2 = seen.clone();
+    std::thread::spawn(move || {
+        let (mut sock, _) = listener.accept().unwrap();
+        let mut buf = vec![0u8; 65536];
+        let mut req = Vec::new();
+        // Read headers + body (Content-Length) of the request.
+        loop {
+            let n = sock.read(&mut buf).unwrap();
+            req.extend_from_slice(&buf[..n]);
+            let text = String::from_utf8_lossy(&req);
+            if let Some(h) = text.find("\r\n\r\n") {
+                let len = text[..h]
+                    .lines()
+                    .find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap()))
+                    .unwrap_or(0);
+                if req.len() >= h + 4 + len {
+                    break;
+                }
+            }
+            if n == 0 {
+                break;
+            }
+        }
+        *seen2.lock().unwrap() = String::from_utf8_lossy(&req).into_owned();
+        sock.write_all(response.as_bytes()).unwrap();
+    });
+    (format!("http://{addr}/v1"), seen)
+}
+
+fn request() -> ChatRequest {
+    ChatRequest {
+        system_stable: "STABLE".into(),
+        system_memory: "MEMORY".into(),
+        messages: vec![Msg::new(Role::User, "ສະບາຍດີ")],
+        max_tokens: 100,
+        tools: Vec::new(),
+    }
+}
+
+fn collect(p: &dyn Provider) -> (anyhow::Result<String>, Vec<String>) {
+    let chunks = Arc::new(Mutex::new(Vec::new()));
+    let c2 = chunks.clone();
+    let on_chunk = move |s: String| c2.lock().unwrap().push(s);
+    let result = tauri::async_runtime::block_on(p.chat(request(), &on_chunk)).map(|r| r.text);
+    let chunks = chunks.lock().unwrap().clone();
+    (result, chunks)
+}
+
+#[test]
+fn openai_compatible_streams_text() {
+    let sse = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n\
+               data: {\"choices\":[{\"delta\":{\"content\":\"ສະບາຍ\"}}]}\n\n\
+               data: {\"choices\":[{\"delta\":{\"content\":\"ດີ!\"}}]}\n\n\
+               data: [DONE]\n\n";
+    let (base, seen) = fake_server("200 OK", "text/event-stream", sse);
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: base, model: "llama3".into(), api_key: Some("k".into()) };
+    let (result, chunks) = collect(&p);
+    assert_eq!(result.unwrap(), "ສະບາຍດີ!");
+    assert_eq!(chunks, vec!["ສະບາຍ", "ດີ!"]);
+    let req = seen.lock().unwrap().clone();
+    assert!(req.starts_with("POST /v1/chat/completions"));
+    assert!(req.to_lowercase().contains("authorization: bearer k"));
+    assert!(req.contains("\"stream\":true"));
+    assert!(req.contains("STABLE\\n\\nMEMORY"), "system = stable then memory");
+}
+
+#[test]
+fn anthropic_streams_text_with_cache_breakpoints() {
+    let sse = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{}}\n\n\
+               event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"\"}}\n\n\
+               event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi \"}}\n\n\
+               event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"there [pose:dance]\"}}\n\n\
+               event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\n\
+               event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let (base, seen) = fake_server("200 OK", "text/event-stream", sse);
+    let p = Anthropic { http: reqwest::Client::new(), base_url: base, model: "claude-opus-5-5".into(), api_key: "sk".into() };
+    let (result, _) = collect(&p);
+    assert_eq!(result.unwrap(), "Hi there [pose:dance]");
+    let req = seen.lock().unwrap().clone();
+    assert!(req.starts_with("POST /v1/messages"));
+    assert!(req.contains("x-api-key: sk"));
+    assert!(req.contains("anthropic-version: 2026-10-21"));
+    assert!(req.contains("\"cache_control\":{\"type\":\"ephemeral\"}"));
+}
+
+#[test]
+fn http_errors_become_plain_kinds() {
+    let (base, _) = fake_server("401 Unauthorized", "application/json", r#"{"error":{"message":"bad key"}}"#);
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: base, model: "m".into(), api_key: None };
+    let err = collect(&p).0.unwrap_err();
+    assert_eq!(classify(&err), BrainError::BadKey);
+
+    let refusal = "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"refusal\"}}\n\n\
+                   data: {\"type\":\"message_stop\"}\n\n";
+    let (base, _) = fake_server("200 OK", "text/event-stream", refusal);
+    let p = Anthropic { http: reqwest::Client::new(), base_url: base, model: "m".into(), api_key: "sk".into() };
+    assert_eq!(classify(&collect(&p).0.unwrap_err()), BrainError::Refused);
+}
+
+#[test]
+fn local_server_not_running_is_explained() {
+    // Port 9 (discard) on localhost: nothing listens there, so the connect is refused.
+    let p = OpenAiCompat {
+        http: reqwest::Client::new(),
+        base_url: "http://127.0.0.1:9/v1".into(),
+        model: "llama3".into(),
+        api_key: None,
+    };
+    let err = collect(&p).0.unwrap_err();
+    assert_eq!(classify(&err), BrainError::LocalServerDown("local server".into()));
+}
+
+/// Talks to a real Ollama if one is running: `cargo test real_ollama -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_ollama() {
+    let http = reqwest::Client::new();
+    let base = "http://localhost:11434/v1".to_string();
+    let models = tauri::async_runtime::block_on(super::openai::list_models(&http, &base, None)).unwrap();
+    println!("models: {models:?}");
+
+    // A model that isn't installed gives a readable error.
+    let p = OpenAiCompat { http: http.clone(), base_url: base.clone(), model: "no-such-model-xyz".into(), api_key: None };
+    let err = collect(&p).0.unwrap_err();
+    println!("missing model -> {:?}", classify(&err));
+    assert_eq!(classify(&err), BrainError::ModelNotFound("no-such-model-xyz".into()));
+
+    let Some(model) = std::env::var("OLLAMA_MODEL").ok().or_else(|| models.first().cloned()) else {
+        println!("no models installed; skipping the chat part (ollama pull <model> to enable)");
+        return;
+    };
+    let p = OpenAiCompat { http, base_url: base, model: model.clone(), api_key: None };
+    let req = ChatRequest {
+        system_stable: super::prompt::STABLE.into(),
+        system_memory: String::new(),
+        messages: vec![Msg::new(Role::User, super::prompt::user_turn("ສະບາຍດີ! ເຕັ້ນໃຫ້ເບິ່ງແດ່", "Sunday 16 November, 21:00", &[]),)],
+        max_tokens: 400,
+        tools: Vec::new(),
+    };
+    let chunks = Arc::new(Mutex::new(0usize));
+    let c2 = chunks.clone();
+    let on_chunk = move |_: String| *c2.lock().unwrap() += 1;
+    let raw = tauri::async_runtime::block_on(p.chat(req, &on_chunk)).unwrap().text;
+    let (clean, pose) = super::filter::ReplyFilter::clean(&raw);
+    println!("model: {model}\nchunks: {}\nraw: {raw}\nclean: {clean}\npose: {pose:?}", chunks.lock().unwrap());
+    assert!(!clean.is_empty());
+}
+
+/// "ເປີດ YouTube" against a real tool-capable Ollama model, two rounds:
+/// the model calls open_website, gets the result, then answers in text.
+/// `OLLAMA_TOOL_MODEL=qwen3:4b cargo test --lib real_ollama_tools -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_ollama_tools() {
+    use super::{ToolResult, ToolSpec};
+    let model = std::env::var("OLLAMA_TOOL_MODEL").unwrap_or_else(|_| "qwen3:4b".into());
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: "http://localhost:11434/v1".into(), model: model.clone(), api_key: None };
+    let tools: Vec<ToolSpec> = crate::tools::catalog::TOOLS
+        .iter()
+        .filter(|t| t.level != crate::tools::catalog::Level::Danger)
+        .map(|t| t.spec())
+        .collect();
+    let mut req = ChatRequest {
+        system_stable: super::prompt::STABLE.into(),
+        system_memory: String::new(),
+        messages: vec![Msg::new(Role::User, super::prompt::user_turn("ເປີດ YouTube ໃຫ້ແດ່", "Sunday 16 November, 21:00", &[]))],
+        max_tokens: 1500,
+        tools,
+    };
+    let t = std::time::Instant::now();
+    let r1 = tauri::async_runtime::block_on(p.chat(req.clone(), &|_| {})).unwrap();
+    println!("round 1 ({:?}): text={:?} calls={:?}", t.elapsed(), r1.text, r1.calls);
+    let call = r1.calls.iter().find(|c| c.name == "open_website").expect("expected an open_website call");
+    let url = call.input.as_ref().unwrap()["url"].as_str().unwrap().to_string();
+    assert!(url.contains("youtube"), "{url}");
+    assert_eq!(crate::tools::catalog::validate(&(crate::tools::catalog::find("open_website").unwrap().schema)(), call.input.as_ref().unwrap()), Ok(()));
+
+    let mut asst = Msg::new(Role::Assistant, r1.text.clone());
+    asst.calls = r1.calls.clone();
+    req.messages.push(asst);
+    let mut res = Msg::new(Role::User, "");
+    for c in &r1.calls {
+        res.results.push(ToolResult { call_id: c.id.clone(), text: format!("opened {url}"), image: None, is_error: false });
+    }
+    req.messages.push(res);
+    let t = std::time::Instant::now();
+    let r2 = tauri::async_runtime::block_on(p.chat(req, &|_| {})).unwrap();
+    let (clean, pose) = super::filter::ReplyFilter::clean(&r2.text);
+    println!("round 2 ({:?}): {clean:?} pose={pose:?} calls={}", t.elapsed(), r2.calls.len());
+    assert!(!clean.is_empty());
+}
+
+/// A picture to a vision model on Ollama: `cargo test --lib real_ollama_vision -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_ollama_vision() {
+    use base64::Engine;
+    // 64x64 solid red PNG, made on the fly.
+    let img = image::RgbImage::from_pixel(64, 64, image::Rgb([220, 30, 30]));
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgb8(img)
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let model = std::env::var("OLLAMA_VISION_MODEL").unwrap_or_else(|_| "gemma3:4b".into());
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: "http://localhost:11434/v1".into(), model, api_key: None };
+    let mut m = Msg::new(Role::User, "What single color fills this image? Answer with one English word.");
+    m.images.push(super::ImageData { media_type: "image/png".into(), base64: base64::engine::general_purpose::STANDARD.encode(&png) });
+    let req = ChatRequest { system_stable: "Be brief.".into(), system_memory: String::new(), messages: vec![m], max_tokens: 50, tools: Vec::new() };
+    let t = std::time::Instant::now();
+    let reply = tauri::async_runtime::block_on(p.chat(req, &|_| {})).unwrap();
+    println!("({:?}) {:?}", t.elapsed(), reply.text);
+    assert!(reply.text.to_lowercase().contains("red"), "{}", reply.text);
+}

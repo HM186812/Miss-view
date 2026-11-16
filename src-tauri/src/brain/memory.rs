@@ -1,0 +1,265 @@
+//! Chat history in SQLite, a rolling summary of older messages, settings,
+//! and memories.md (a plain file the user can read and edit).
+
+use super::{Msg, Role, Settings};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::path::{Path, PathBuf};
+
+/// How many recent messages are sent with each request.
+pub const WINDOW: usize = 20;
+/// Summarize once this many messages have slid out of the window unsummarized.
+pub const SUMMARY_BATCH: usize = 10;
+
+const MEMORIES_TEMPLATE: &str = "# Memories\n\n\
+Things Miss Viwe should always remember about you. Edit freely: one fact per line.\n\
+ສິ່ງທີ່ຢາກໃຫ້ Miss Viwe ຈື່ໄວ້ສະເໝີ. ແກ້ໄຂໄດ້ຕາມໃຈ, ໜຶ່ງແຖວຕໍ່ໜຶ່ງເລື່ອງ.\n\n\
+- \n";
+
+pub struct Memory {
+    db: Connection,
+    memories_path: PathBuf,
+}
+
+fn role_str(r: Role) -> &'static str {
+    match r {
+        Role::User => "user",
+        Role::Assistant => "assistant",
+    }
+}
+
+fn parse_role(s: &str) -> Role {
+    if s == "assistant" {
+        Role::Assistant
+    } else {
+        Role::User
+    }
+}
+
+impl Memory {
+    pub fn open(dir: &Path) -> rusqlite::Result<Self> {
+        let _ = std::fs::create_dir_all(dir);
+        let db = Connection::open(dir.join("memory.db"))?;
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS messages (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 role TEXT NOT NULL,
+                 content TEXT NOT NULL,
+                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+             );
+             CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS usage (
+                 ts INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+                 input INTEGER NOT NULL, output INTEGER NOT NULL,
+                 cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL
+             );",
+        )?;
+        Ok(Self { db, memories_path: dir.join("memories.md") })
+    }
+
+    #[cfg(test)]
+    pub fn in_memory(dir: &Path) -> Self {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, role TEXT NOT NULL,
+               content TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+             CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE usage (ts INTEGER NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+               input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL);",
+        )
+        .unwrap();
+        Self { db, memories_path: dir.join("memories.md") }
+    }
+
+    // ---------------------------------------------------------------- kv
+
+    fn get_kv(&self, key: &str) -> Option<String> {
+        self.db
+            .query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0))
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    fn set_kv(&self, key: &str, value: &str) -> rusqlite::Result<()> {
+        self.db.execute(
+            "INSERT INTO kv (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    /// Brain settings from before they moved to the settings store (read once to migrate).
+    pub fn settings(&self) -> Option<Settings> {
+        self.get_kv("settings").and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    // ---------------------------------------------------------------- messages
+
+    pub fn add(&self, role: Role, content: &str) -> rusqlite::Result<()> {
+        self.db.execute(
+            "INSERT INTO messages (role, content) VALUES (?1, ?2)",
+            params![role_str(role), content],
+        )?;
+        Ok(())
+    }
+
+    /// The last `WINDOW` messages, oldest first, starting with a user message.
+    pub fn recent(&self) -> rusqlite::Result<Vec<Msg>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT role, content FROM messages ORDER BY id DESC LIMIT ?1")?;
+        let mut msgs: Vec<Msg> = stmt
+            .query_map([WINDOW as i64], |r| {
+                Ok(Msg::new(parse_role(&r.get::<_, String>(0)?), r.get::<_, String>(1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        msgs.reverse();
+        let first_user = msgs.iter().position(|m| m.role == Role::User).unwrap_or(msgs.len());
+        Ok(msgs.split_off(first_user))
+    }
+
+    pub fn last_reply(&self) -> Option<String> {
+        self.db
+            .query_row(
+                "SELECT content FROM messages WHERE role = 'assistant' ORDER BY id DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    /// Record one request's tokens (and drop rows older than 120 days).
+    pub fn add_usage(&self, provider: &str, model: &str, u: &super::usage::Usage) -> rusqlite::Result<()> {
+        let now = super::usage::now_secs() as i64;
+        self.db.execute(
+            "INSERT INTO usage (ts, provider, model, input, output, cache_read, cache_write) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![now, provider, model, u.input as i64, u.output as i64, u.cache_read as i64, u.cache_write as i64],
+        )?;
+        self.db.execute("DELETE FROM usage WHERE ts < ?1", [now - 120 * 86_400])?;
+        Ok(())
+    }
+
+    /// Requests since `since` (unix seconds): (ts, provider, model, usage).
+    pub fn usage_since(&self, since: i64) -> rusqlite::Result<Vec<(i64, String, String, super::usage::Usage)>> {
+        let mut st = self.db.prepare(
+            "SELECT ts, provider, model, input, output, cache_read, cache_write FROM usage WHERE ts >= ?1 ORDER BY ts",
+        )?;
+        let rows = st.query_map([since], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                super::usage::Usage {
+                    input: r.get::<_, i64>(3)? as u64,
+                    output: r.get::<_, i64>(4)? as u64,
+                    cache_read: r.get::<_, i64>(5)? as u64,
+                    cache_write: r.get::<_, i64>(6)? as u64,
+                },
+            ))
+        })?;
+        rows.collect()
+    }
+
+    pub fn clear(&self) -> rusqlite::Result<()> {
+        self.db
+            .execute_batch("DELETE FROM messages; DELETE FROM kv WHERE key IN ('summary', 'summary_upto');")
+    }
+
+    // ---------------------------------------------------------------- summary
+
+    pub fn summary(&self) -> String {
+        self.get_kv("summary").unwrap_or_default()
+    }
+
+    /// Messages that have left the window but aren't in the summary yet,
+    /// with the id of the last one. None until there are enough of them.
+    pub fn due_for_summary(&self) -> rusqlite::Result<Option<(Vec<Msg>, i64)>> {
+        let upto: i64 = self.get_kv("summary_upto").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let mut stmt = self.db.prepare(
+            "SELECT id, role, content FROM messages WHERE id > ?1 AND id NOT IN
+               (SELECT id FROM messages ORDER BY id DESC LIMIT ?2)
+             ORDER BY id",
+        )?;
+        let rows: Vec<(i64, Msg)> = stmt
+            .query_map(params![upto, WINDOW as i64], |r| {
+                Ok((r.get(0)?, Msg::new(parse_role(&r.get::<_, String>(1)?), r.get::<_, String>(2)?)))
+            })?
+            .collect::<Result<_, _>>()?;
+        if rows.len() < SUMMARY_BATCH {
+            return Ok(None);
+        }
+        let last = rows.last().map(|(id, _)| *id).unwrap_or(upto);
+        Ok(Some((rows.into_iter().map(|(_, m)| m).collect(), last)))
+    }
+
+    pub fn set_summary(&self, text: &str, upto: i64) -> rusqlite::Result<()> {
+        self.set_kv("summary", text)?;
+        self.set_kv("summary_upto", &upto.to_string())
+    }
+
+    // ---------------------------------------------------------------- memories.md
+
+    pub fn memories_path(&self) -> &Path {
+        &self.memories_path
+    }
+
+    /// Create memories.md from the template if it doesn't exist.
+    pub fn ensure_memories_file(&self) -> std::io::Result<()> {
+        if !self.memories_path.exists() {
+            std::fs::write(&self.memories_path, MEMORIES_TEMPLATE)?;
+        }
+        Ok(())
+    }
+
+    /// The user's memories, or empty if the file is missing or still the bare template.
+    pub fn memories(&self) -> String {
+        let text = std::fs::read_to_string(&self.memories_path).unwrap_or_default();
+        if text.trim() == MEMORIES_TEMPLATE.trim() {
+            String::new()
+        } else {
+            text.trim().to_string()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mem() -> Memory {
+        Memory::in_memory(&std::env::temp_dir())
+    }
+
+    #[test]
+    fn window_keeps_last_messages_starting_with_user() {
+        let m = mem();
+        for i in 0..25 {
+            m.add(if i % 2 == 0 { Role::User } else { Role::Assistant }, &format!("m{i}")).unwrap();
+        }
+        let r = m.recent().unwrap();
+        // last 20 = m5..m24; m5 is an assistant message, so it's dropped
+        assert_eq!(r.len(), 19);
+        assert_eq!(r[0].content, "m6");
+        assert_eq!(r[0].role, Role::User);
+        assert_eq!(m.last_reply().as_deref(), Some("m23"));
+    }
+
+    #[test]
+    fn summary_due_only_after_a_batch_leaves_the_window() {
+        let m = mem();
+        for i in 0..(WINDOW + SUMMARY_BATCH - 1) {
+            m.add(Role::User, &format!("m{i}")).unwrap();
+        }
+        assert!(m.due_for_summary().unwrap().is_none());
+        m.add(Role::User, "one more").unwrap();
+        let (msgs, upto) = m.due_for_summary().unwrap().unwrap();
+        assert_eq!(msgs.len(), SUMMARY_BATCH);
+        m.set_summary("they like cats", upto).unwrap();
+        assert!(m.due_for_summary().unwrap().is_none());
+        assert_eq!(m.summary(), "they like cats");
+    }
+}

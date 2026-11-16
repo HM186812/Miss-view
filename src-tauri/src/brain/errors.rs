@@ -1,0 +1,170 @@
+//! Turning HTTP/network failures into a few kinds the UI can explain in plain words.
+
+use serde::Serialize;
+
+#[derive(thiserror::Error, Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", content = "detail", rename_all = "snake_case")]
+pub enum BrainError {
+    #[error("no provider configured")]
+    NotConfigured,
+    #[error("API key missing")]
+    MissingKey,
+    #[error("API key rejected")]
+    BadKey,
+    #[error("out of credits / quota")]
+    Quota,
+    #[error("rate limited")]
+    RateLimited,
+    #[error("no internet connection")]
+    Offline,
+    /// A local server (Ollama, LM Studio) isn't running. Detail: its name.
+    #[error("{0} is not running")]
+    LocalServerDown(String),
+    #[error("model not found: {0}")]
+    ModelNotFound(String),
+    #[error("provider is overloaded")]
+    ServerBusy,
+    #[error("the model declined to answer")]
+    Refused,
+    /// The model can't take tool definitions (many small local models).
+    #[error("this model does not support tools")]
+    ToolsUnsupported,
+    /// The model can't look at pictures.
+    #[error("this model cannot see images")]
+    ImagesUnsupported,
+    #[error("{0}")]
+    Other(String),
+}
+
+fn is_local(base_url: &str) -> bool {
+    let host = base_url
+        .split("://")
+        .nth(1)
+        .unwrap_or(base_url)
+        .split(['/', ':'])
+        .next()
+        .unwrap_or("");
+    matches!(host, "localhost" | "127.0.0.1" | "0.0.0.0" | "[::1]")
+}
+
+fn local_name(base_url: &str) -> String {
+    if base_url.contains(":11434") {
+        "Ollama".into()
+    } else if base_url.contains(":1234") {
+        "LM Studio".into()
+    } else {
+        "local server".into()
+    }
+}
+
+/// A request that never got an HTTP response.
+pub fn from_transport(err: &reqwest::Error, base_url: &str) -> BrainError {
+    if err.is_connect() && is_local(base_url) {
+        BrainError::LocalServerDown(local_name(base_url))
+    } else if err.is_connect() || err.is_timeout() || err.is_request() {
+        BrainError::Offline
+    } else {
+        BrainError::Other(err.to_string())
+    }
+}
+
+/// An HTTP error response. `body` is the response text (JSON or not).
+pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
+    let lower = body.to_lowercase();
+    let quota_words = [
+        "insufficient_quota",
+        "credit balance",
+        "insufficient credits",
+        "billing",
+        "quota",
+        "payment required",
+    ];
+    match status {
+        400 | 404 | 422 if is_tools_unsupported(&lower) => BrainError::ToolsUnsupported,
+        400 | 422 if is_images_unsupported(&lower) => BrainError::ImagesUnsupported,
+        401 | 403 => BrainError::BadKey,
+        402 => BrainError::Quota,
+        429 if quota_words.iter().any(|w| lower.contains(w)) => BrainError::Quota,
+        429 => BrainError::RateLimited,
+        400 if quota_words.iter().any(|w| lower.contains(w)) => BrainError::Quota,
+        404 => BrainError::ModelNotFound(model.to_string()),
+        400 if lower.contains("model") && (lower.contains("not found") || lower.contains("does not exist")) => {
+            BrainError::ModelNotFound(model.to_string())
+        }
+        500..=599 => BrainError::ServerBusy,
+        _ => BrainError::Other(format!("HTTP {status}: {}", short(body))),
+    }
+}
+
+fn is_images_unsupported(lower: &str) -> bool {
+    (lower.contains("image") || lower.contains("vision") || lower.contains("multimodal"))
+        && (lower.contains("not support") || lower.contains("unsupported") || lower.contains("does not accept"))
+}
+
+fn is_tools_unsupported(lower: &str) -> bool {
+    lower.contains("does not support tools")
+        || lower.contains("tools are not supported")
+        || lower.contains("tool use is not supported")
+        || lower.contains("does not support function")
+}
+
+/// An error event that arrived inside an otherwise successful stream.
+pub fn from_stream_error(kind: &str, message: &str, model: &str) -> BrainError {
+    match kind {
+        "overloaded_error" | "api_error" | "server_error" => BrainError::ServerBusy,
+        "rate_limit_error" => BrainError::RateLimited,
+        "authentication_error" | "permission_error" => BrainError::BadKey,
+        "not_found_error" => BrainError::ModelNotFound(model.to_string()),
+        "insufficient_quota" | "billing_error" => BrainError::Quota,
+        _ => BrainError::Other(short(message).to_string()),
+    }
+}
+
+fn short(s: &str) -> &str {
+    let end = s.char_indices().nth(300).map(|(i, _)| i).unwrap_or(s.len());
+    &s[..end]
+}
+
+/// Pull our error back out of an anyhow chain, or wrap whatever it is.
+pub fn classify(err: &anyhow::Error) -> BrainError {
+    err.downcast_ref::<BrainError>()
+        .cloned()
+        .unwrap_or_else(|| BrainError::Other(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn statuses_map_to_plain_kinds() {
+        assert_eq!(from_status(401, "", "m"), BrainError::BadKey);
+        assert_eq!(from_status(402, "", "m"), BrainError::Quota);
+        assert_eq!(
+            from_status(429, r#"{"error":{"code":"insufficient_quota"}}"#, "m"),
+            BrainError::Quota
+        );
+        assert_eq!(from_status(429, "slow down", "m"), BrainError::RateLimited);
+        assert_eq!(
+            from_status(400, "Your credit balance is too low", "m"),
+            BrainError::Quota
+        );
+        assert_eq!(
+            from_status(404, r#"{"error":"model 'llama9' not found"}"#, "llama9"),
+            BrainError::ModelNotFound("llama9".into())
+        );
+        assert_eq!(from_status(529, "overloaded", "m"), BrainError::ServerBusy);
+        assert_eq!(
+            from_status(400, r#"{"error":{"message":"registry.ollama.ai/library/gemma3:4b does not support tools"}}"#, "m"),
+            BrainError::ToolsUnsupported
+        );
+    }
+
+    #[test]
+    fn local_hosts_detected() {
+        assert!(is_local("http://localhost:11434/v1"));
+        assert!(is_local("http://127.0.0.1:1234/v1"));
+        assert!(!is_local("https://api.openai.com/v1"));
+        assert_eq!(local_name("http://localhost:11434/v1"), "Ollama");
+    }
+}
