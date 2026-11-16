@@ -39,6 +39,24 @@ pub fn open_app_names() -> Vec<String> {
     imp::open_app_names()
 }
 
+/// Another app's window, for the read tools.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WinInfo {
+    pub id: i64,
+    /// Exe name, e.g. "chrome".
+    pub app: String,
+    pub title: String,
+}
+
+/// Visible windows of other apps with their titles, topmost first. Titles can
+/// be private: only tools that ask the user first may use this.
+pub fn titled_windows() -> Vec<WinInfo> {
+    imp::list_windows()
+        .into_iter()
+        .map(|r| WinInfo { id: r.id, app: imp::app_of(r.id).unwrap_or_default(), title: imp::title_of(r.id) })
+        .collect()
+}
+
 #[cfg(windows)]
 mod imp {
     use super::WinRect;
@@ -53,7 +71,7 @@ mod imp {
         DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+        EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
         GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, GWL_EXSTYLE,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     };
@@ -222,6 +240,12 @@ mod imp {
         }
         rect_of(hwnd)
     }
+
+    pub fn title_of(id: i64) -> String {
+        let mut buf = [0u16; 512];
+        let n = unsafe { GetWindowTextW(hwnd_of(id), &mut buf) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
 }
 
 #[cfg(not(windows))]
@@ -238,6 +262,9 @@ mod imp {
     }
     pub fn app_of(_id: i64) -> Option<String> {
         None
+    }
+    pub fn title_of(_id: i64) -> String {
+        String::new()
     }
 }
 

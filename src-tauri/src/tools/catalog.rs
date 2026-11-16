@@ -78,11 +78,63 @@ pub const TOOLS: &[Tool] = &[
         schema: || obj(json!({ "name": { "type": "string", "description": "The skill's name as listed in <skills>" } }), &["name"]),
     },
     Tool {
+        name: "list_notes",
+        level: Level::Safe,
+        label: "ເບິ່ງລາຍການບັນທຶກ",
+        description: "List the notes you saved for the user earlier (Documents\\Miss Viwe), newest first.",
+        schema: || obj(json!({}), &[]),
+    },
+    Tool {
+        name: "read_note",
+        level: Level::Safe,
+        label: "ອ່ານບັນທຶກ",
+        description: "Read one saved note, to reuse it (answer questions about it, rewrite it, turn it into an email...).",
+        schema: || obj(json!({ "name": { "type": "string", "description": "The note's file name, as list_notes shows it" } }), &["name"]),
+    },
+    Tool {
         name: "open_app",
         level: Level::Ask,
         label: "ເປີດແອັບ",
         description: "Open an installed application by name, e.g. 'Spotify', 'Notepad', 'Calculator', 'Chrome'.",
         schema: || obj(json!({ "name": { "type": "string", "description": "App name as shown in the Start menu" } }), &["name"]),
+    },
+    Tool {
+        name: "list_windows",
+        level: Level::Ask,
+        label: "ເບິ່ງລາຍຊື່ໜ້າຕ່າງ",
+        description: "List the windows open on the user's screen (title and app), topmost first.",
+        schema: || obj(json!({}), &[]),
+    },
+    Tool {
+        name: "read_window",
+        level: Level::Ask,
+        label: "ອ່ານຂໍ້ຄວາມໃນໜ້າຕ່າງ",
+        description: "Read the text of one open window: a web page in the browser, a document, a chat, any app. \
+                      Faster and more exact than a screenshot, and works without seeing images. \
+                      Use it when the user asks you to read, analyze or summarize something that is open.",
+        schema: || {
+            obj(
+                json!({ "window": { "type": "string", "description": "Part of the window's title or app name, e.g. 'YouTube', 'Word', 'invoice'. Empty = the window the user is looking at." } }),
+                &[],
+            )
+        },
+    },
+    Tool {
+        name: "save_note",
+        level: Level::Ask,
+        label: "ບັນທຶກໂນດ",
+        description: "Save a note for the user as a Markdown file in Documents\\Miss Viwe (never overwrites). \
+                      Use when they ask to save, note down or keep something, e.g. a summary or analysis. \
+                      The note is not limited like your bubble: put the full useful content in it, Markdown allowed.",
+        schema: || {
+            obj(
+                json!({
+                    "title": { "type": "string", "description": "Short title, also the file name" },
+                    "content": { "type": "string", "description": "The note itself (Markdown)" }
+                }),
+                &["title", "content"],
+            )
+        },
     },
     Tool {
         name: "screenshot",

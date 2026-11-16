@@ -79,6 +79,14 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
         }
         "open_app" => open_app(ctx.app, s(input, "name")),
         "read_skill" => crate::skills::read(ctx.app, s(input, "name").trim()).map(|t| Output { text: t, image: None }),
+        "list_windows" => super::screen_text::list_windows().map(|t| Output { text: t, image: None }),
+        "read_window" => super::screen_text::read_window(s(input, "window")).map(|t| Output { text: t, image: None }),
+        "save_note" => {
+            let path = super::notes::save(&super::notes::dir(ctx.app)?, s(input, "title"), s(input, "content"), ctx.local_time)?;
+            text(format!("Saved to {}", path.display()))
+        }
+        "list_notes" => text(super::notes::list(&super::notes::dir(ctx.app)?, std::time::SystemTime::now())),
+        "read_note" => super::notes::read(&super::notes::dir(ctx.app)?, s(input, "name")).map(|t| Output { text: t, image: None }),
         "screenshot" => screenshot(ctx.last_shot),
         "click" => click(input, ctx.last_shot),
         "type_text" => {

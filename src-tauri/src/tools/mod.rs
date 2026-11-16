@@ -11,6 +11,8 @@
 pub mod catalog;
 pub mod exec;
 mod focus;
+mod notes;
+mod screen_text;
 
 use crate::brain::{ToolCall, ToolResult, ToolSpec};
 use catalog::Level;
@@ -233,6 +235,9 @@ pub fn describe(name: &str, input: &Value) -> String {
         "press_keys" => s("keys"),
         "run_terminal" => exec::truncate(&s("command"), 120),
         "delete_file" => s("path"),
+        "read_window" => s("window"),
+        "save_note" => s("title"),
+        "read_note" => s("name"),
         _ => String::new(),
     };
     if detail.is_empty() { label.to_string() } else { format!("{label}: {detail}") }
@@ -308,7 +313,7 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
         }
     }
     emit_step(&summary, "running", "");
-    let looking = tool.name == "screenshot";
+    let looking = matches!(tool.name, "screenshot" | "read_window" | "list_windows");
     if looking {
         let _ = app.emit("tool-looking", true);
     }
