@@ -160,6 +160,9 @@ pub fn run() {
             voice::setup(app.handle())?;
             tools::setup(app.handle())?;
             media::setup(app.handle());
+            // Updates: signed installers from the public releases repo (tauri.conf.json).
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
             if smoke::requested() {
                 let h = app.handle().clone();
                 tauri::async_runtime::spawn(async move {

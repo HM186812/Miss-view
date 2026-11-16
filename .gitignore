@@ -8,3 +8,6 @@ src-tauri/gen
 !.vscode/extensions.json
 .DS_Store
 *.log
+
+# release builds (installers, latest.json)
+release/

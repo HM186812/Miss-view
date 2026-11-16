@@ -1,0 +1,74 @@
+// Release a new version: bump, build + sign, write latest.json, publish.
+//   node scripts/release.mjs 0.2.0 "What's new"
+// Needs the signing key at %USERPROFILE%\.tauri\miss-viwe.key (back it up!).
+// Publishes to the public releases repo with the GitHub CLI (gh) when it is
+// installed and logged in; otherwise prints the files to upload by hand.
+import { execSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const RELEASES_REPO = "HM186812/Miss-viwe-releases";
+const KEY = join(homedir(), ".tauri", "miss-viwe.key");
+const [version, notes = ""] = process.argv.slice(2);
+
+const sh = (cmd, env) => execSync(cmd, { stdio: "inherit", env: { ...process.env, ...env } });
+const fail = (msg) => {
+  console.error(`✕ ${msg}`);
+  process.exit(1);
+};
+
+if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) fail('usage: node scripts/release.mjs <x.y.z> "notes"');
+if (!existsSync(KEY)) fail(`signing key not found: ${KEY}`);
+
+// 1. Bump the version everywhere it lives.
+const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+const newer = (a, b) => a.split(".").map(Number).reduce((r, n, i) => r || n - b.split(".").map(Number)[i], 0) > 0;
+if (!newer(version, pkg.version)) fail(`${version} is not newer than ${pkg.version}`);
+pkg.version = version;
+writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+const conf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+conf.version = version;
+writeFileSync("src-tauri/tauri.conf.json", JSON.stringify(conf, null, 2) + "\n");
+const cargo = readFileSync("src-tauri/Cargo.toml", "utf8").replace(/^version = "[^"]+"/m, `version = "${version}"`);
+writeFileSync("src-tauri/Cargo.toml", cargo);
+console.log(`→ version ${version}`);
+
+// 2. Build and sign (the updater artifacts need the private key).
+sh("npm run tauri build", { TAURI_SIGNING_PRIVATE_KEY: KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "" });
+
+// 3. Collect the installer, its signature, and write latest.json.
+const nsis = "src-tauri/target/release/bundle/nsis";
+const exe = `Miss_Viwe_${version}_x64-setup.exe`;
+if (!existsSync(join(nsis, exe)) || !existsSync(join(nsis, `${exe}.sig`))) fail(`missing ${exe} or its .sig in ${nsis}`);
+const out = join("release", `v${version}`);
+mkdirSync(out, { recursive: true });
+copyFileSync(join(nsis, exe), join(out, exe));
+const latest = {
+  version,
+  notes,
+  pub_date: new Date().toISOString(),
+  platforms: {
+    "windows-x86_64": {
+      signature: readFileSync(join(nsis, `${exe}.sig`), "utf8").trim(),
+      url: `https://github.com/${RELEASES_REPO}/releases/download/v${version}/${exe}`,
+    },
+  },
+};
+writeFileSync(join(out, "latest.json"), JSON.stringify(latest, null, 2) + "\n");
+console.log(`→ ${out}: ${exe}, latest.json`);
+
+// 4. Publish (or say what to upload).
+let hasGh = true;
+try {
+  execSync("gh auth status", { stdio: "ignore" });
+} catch {
+  hasGh = false;
+}
+if (hasGh) {
+  sh(`gh release create v${version} --repo ${RELEASES_REPO} --title "Miss Viwe ${version}" --notes ${JSON.stringify(notes || `Miss Viwe ${version}`)} "${join(out, exe)}" "${join(out, "latest.json")}"`);
+  console.log(`✓ published https://github.com/${RELEASES_REPO}/releases/tag/v${version}`);
+} else {
+  console.log(`\nGitHub CLI not available. Create release "v${version}" at https://github.com/${RELEASES_REPO}/releases/new and upload:\n  ${join(out, exe)}\n  ${join(out, "latest.json")}`);
+}
+console.log("\nThen commit the version bump: git commit -am \"release: v" + version + '" && git push');

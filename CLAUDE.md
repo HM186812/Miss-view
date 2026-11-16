@@ -24,6 +24,8 @@ src-tauri/target/release/Miss_Viwe.exe --smoke-test   # PASS/FAIL per check, exi
 node scripts/third-party-notices.mjs                  # regenerate THIRD-PARTY-NOTICES.md after dependency changes
 ```
 
+Release: `node scripts/release.mjs 0.2.0 "notes"` bumps the version (package.json, tauri.conf.json, Cargo.toml), builds and signs with `%USERPROFILE%\.tauri\miss-viwe.key` (never commit it; back it up), writes `release/v0.2.0/latest.json`, and publishes to the public repo `HM186812/Miss-viwe-releases` with `gh` (or prints what to upload). The app's updater (`tauri-plugin-updater`) reads `latest.json` from that repo, checks 15 s after start and in Settings → General, and always asks before installing.
+
 CI: `.github/workflows/ci.yml` (Windows: tsc, Vitest, vite build, cargo test) on every push. Remote: `origin` = private GitHub repo. Docs for users: SECURITY.md, PRIVACY.md, THIRD-PARTY-NOTICES.md.
 
 Rust tests marked `#[ignore]` hit real things (Ollama, mic/speaker models, the screen, media). Run one on purpose, e.g. `cargo test --lib real_ollama -- --ignored --nocapture`; each test's doc comment gives its exact command.
