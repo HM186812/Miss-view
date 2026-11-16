@@ -83,6 +83,9 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
         400 | 404 | 422 if is_tools_unsupported(&lower) => BrainError::ToolsUnsupported,
         400 | 422 if is_images_unsupported(&lower) => BrainError::ImagesUnsupported,
         401 | 403 => BrainError::BadKey,
+        // Gemini answers a wrong or missing key with 400 ("Please pass a valid
+        // API key" / "API key not valid").
+        400 if lower.contains("valid api key") || lower.contains("api key not valid") || lower.contains("api_key_invalid") => BrainError::BadKey,
         402 => BrainError::Quota,
         429 if quota_words.iter().any(|w| lower.contains(w)) => BrainError::Quota,
         429 => BrainError::RateLimited,
@@ -154,6 +157,11 @@ mod tests {
             BrainError::ModelNotFound("llama9".into())
         );
         assert_eq!(from_status(529, "overloaded", "m"), BrainError::ServerBusy);
+        assert_eq!(
+            from_status(400, r#"[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]"#, "m"),
+            BrainError::BadKey
+        );
+        assert_eq!(from_status(400, r#"{"error":{"message":"API key not valid. Please pass a valid API key."}}"#, "m"), BrainError::BadKey);
         assert_eq!(
             from_status(400, r#"{"error":{"message":"registry.ollama.ai/library/gemma3:4b does not support tools"}}"#, "m"),
             BrainError::ToolsUnsupported

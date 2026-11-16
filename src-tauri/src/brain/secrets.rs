@@ -35,8 +35,12 @@ fn env_fallback(provider: &str) -> Option<String> {
         "openai" => "OPENAI_API_KEY",
         "openrouter" => "OPENROUTER_API_KEY",
         "nvidia" => "NVIDIA_API_KEY",
+        "gemini" => "GEMINI_API_KEY",
+        "nous" => "NOUS_API_KEY",
         "elevenlabs" => "ELEVENLABS_API_KEY",
         _ => return None,
     };
-    std::env::var(var).ok().filter(|k| !k.trim().is_empty())
+    let get = |v: &str| std::env::var(v).ok().filter(|k| !k.trim().is_empty());
+    // Google's own tools also read GOOGLE_API_KEY.
+    get(var).or_else(|| if provider == "gemini" { get("GOOGLE_API_KEY") } else { None })
 }

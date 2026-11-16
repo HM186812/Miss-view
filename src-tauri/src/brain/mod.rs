@@ -128,7 +128,7 @@ pub trait Provider: Send + Sync {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Settings {
     /// "anthropic", or an OpenAI-compatible preset: "openai", "ollama",
-    /// "lmstudio", "openrouter", "nvidia", "custom".
+    /// "lmstudio", "openrouter", "nvidia", "gemini", "nous", "custom".
     pub provider: String,
     pub base_url: String,
     pub model: String,

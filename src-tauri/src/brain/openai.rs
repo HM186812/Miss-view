@@ -274,23 +274,41 @@ pub async fn list_models(
         return Err(from_status(status.as_u16(), &text, ""));
     }
     let v: Value = serde_json::from_str(&text).map_err(|e| BrainError::Other(e.to_string()))?;
+    Ok(model_ids(&v))
+}
+
+/// Ids from a models list, sorted. Gemini may name them "models/gemini-…",
+/// but chat requests take the bare id.
+pub fn model_ids(v: &Value) -> Vec<String> {
     let mut ids: Vec<String> = v
         .get("data")
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
-                .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
+                .filter_map(|m| m.get("id").and_then(Value::as_str))
+                .map(|id| id.strip_prefix("models/").unwrap_or(id).to_string())
                 .collect()
         })
         .unwrap_or_default();
     ids.sort();
-    Ok(ids)
+    ids.dedup();
+    ids
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::brain::{ImageData, ToolResult};
+
+    #[test]
+    fn model_ids_are_bare_sorted_and_unique() {
+        let v = serde_json::json!({ "data": [
+            { "id": "models/gemini-b" }, { "id": "gemini-a" }, { "id": "gemini-b" },
+            { "id": "nousresearch/hermes-4-70b" }, { "object": "model" }
+        ]});
+        assert_eq!(model_ids(&v), ["gemini-a", "gemini-b", "nousresearch/hermes-4-70b"]);
+        assert!(model_ids(&serde_json::json!({})).is_empty());
+    }
 
     #[test]
     fn reads_deltas_and_errors() {

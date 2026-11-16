@@ -60,7 +60,7 @@ fn brain_settings(app: &AppHandle, mem: &Memory) -> Option<Settings> {
 
 /// Cloud providers need a key; local servers and custom endpoints may not.
 fn needs_key(provider: &str) -> bool {
-    matches!(provider, "anthropic" | "openai" | "openrouter" | "nvidia")
+    matches!(provider, "anthropic" | "openai" | "openrouter" | "nvidia" | "gemini" | "nous")
 }
 
 /// Clears the busy flag however the turn ends.
