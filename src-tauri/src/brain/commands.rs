@@ -511,6 +511,18 @@ pub async fn list_models(
     if settings.is_anthropic() {
         let key = key.ok_or(BrainError::MissingKey)?;
         super::anthropic::list_models(&state.http, &settings.base_url, &key).await
+    } else if super::gemini::is_gemini(&settings.base_url) {
+        // Only models that can chat (not Live/embedding/image ones).
+        let key = key.ok_or(BrainError::MissingKey)?;
+        match super::gemini::list_models(&state.http, &key).await {
+            Ok(list) => Ok(list),
+            Err(BrainError::BadKey) => Err(BrainError::BadKey),
+            Err(_) => Ok(super::openai::list_models(&state.http, &settings.base_url, Some(&key))
+                .await?
+                .into_iter()
+                .filter(|m| super::gemini::looks_like_chat(m))
+                .collect()),
+        }
     } else {
         super::openai::list_models(&state.http, &settings.base_url, key.as_deref()).await
     }

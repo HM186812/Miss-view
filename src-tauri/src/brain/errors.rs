@@ -22,6 +22,10 @@ pub enum BrainError {
     LocalServerDown(String),
     #[error("model not found: {0}")]
     ModelNotFound(String),
+    /// The model exists but can't do plain chat (e.g. Gemini Live models that
+    /// only speak WebSocket, embedding or image models). Detail: its name.
+    #[error("model {0} can't be used for chat")]
+    ModelCantChat(String),
     #[error("provider is overloaded")]
     ServerBusy,
     #[error("the model declined to answer")]
@@ -81,6 +85,7 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
     ];
     match status {
         400 | 404 | 422 if is_tools_unsupported(&lower) => BrainError::ToolsUnsupported,
+        400 | 404 if is_not_for_chat(&lower) => BrainError::ModelCantChat(model.to_string()),
         400 | 422 if is_images_unsupported(&lower) => BrainError::ImagesUnsupported,
         401 | 403 => BrainError::BadKey,
         // Gemini answers a wrong or missing key with 400 ("Please pass a valid
@@ -102,6 +107,13 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
 fn is_images_unsupported(lower: &str) -> bool {
     (lower.contains("image") || lower.contains("vision") || lower.contains("multimodal"))
         && (lower.contains("not support") || lower.contains("unsupported") || lower.contains("does not accept"))
+}
+
+fn is_not_for_chat(lower: &str) -> bool {
+    lower.contains("bidigeneratecontent")
+        || lower.contains("only supports real-time")
+        || lower.contains("is not supported for generatecontent")
+        || lower.contains("not supported for chat")
 }
 
 fn is_tools_unsupported(lower: &str) -> bool {
@@ -162,6 +174,15 @@ mod tests {
             BrainError::BadKey
         );
         assert_eq!(from_status(400, r#"{"error":{"message":"API key not valid. Please pass a valid API key."}}"#, "m"), BrainError::BadKey);
+        // The real reply for a Gemini Live model (reported by the user).
+        assert_eq!(
+            from_status(
+                400,
+                r#"[{"error":{"code":400,"message":"models/gemini-3.8-live-extended-thinking only supports real-time bidirectional streaming via WebSocket (bidiGenerateContent). Please use the Gemini Live API (bidiGenerateContent via WebSocket) instead of generateContent.","status":"INVALID_ARGUMENT"}}]"#,
+                "gemini-3.8-live-extended-thinking"
+            ),
+            BrainError::ModelCantChat("gemini-3.8-live-extended-thinking".into())
+        );
         assert_eq!(
             from_status(400, r#"{"error":{"message":"registry.ollama.ai/library/gemma3:4b does not support tools"}}"#, "m"),
             BrainError::ToolsUnsupported

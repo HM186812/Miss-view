@@ -163,6 +163,8 @@ export function errorText(e: unknown): string {
         : `${d} ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດ server ກ່ອນ ແລ້ວລອງໃໝ່`;
     case "model_not_found":
       return `ບໍ່ພົບ model "${d}" 🤔 ກວດຊື່ໃນໜ້າຕັ້ງຄ່າ (Ollama: ollama pull ${d || "<model>"})`;
+    case "model_cant_chat":
+      return `model "${d}" ໃຊ້ລົມບໍ່ໄດ້ 🙅 (ເປັນ model ແບບ Live, embedding ຫຼື ສ້າງຮູບ). ເລືອກ model ອື່ນໃນໜ້າຕັ້ງຄ່າ`;
     case "server_busy":
       return "ເຊີບເວີ AI ຫຍຸ້ງຢູ່ ⏳ ລອງໃໝ່ອີກເທື່ອເດີ້";
     case "images_unsupported":
@@ -179,5 +181,5 @@ export function errorText(e: unknown): string {
 /** Errors that the settings panel can fix. */
 export function needsSettings(e: unknown): boolean {
   const k = errorKind(e);
-  return k === "not_configured" || k === "missing_key" || k === "bad_key" || k === "model_not_found";
+  return k === "not_configured" || k === "missing_key" || k === "bad_key" || k === "model_not_found" || k === "model_cant_chat";
 }

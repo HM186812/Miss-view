@@ -5,6 +5,7 @@ pub mod anthropic;
 pub mod caps;
 pub mod commands;
 pub mod errors;
+pub mod gemini;
 pub mod filter;
 pub mod memory;
 pub mod memory_commands;
