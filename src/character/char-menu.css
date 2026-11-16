@@ -11,7 +11,9 @@
 .char-menu {
   position: absolute;
   left: var(--menu-left, calc(50% + 46px));
-  bottom: 70px;
+  /* 4 buttons = 168px tall; 12 + 168 stays inside her 200px box, so the
+     column never rises into the chat input row above her head. */
+  bottom: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
