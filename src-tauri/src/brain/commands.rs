@@ -17,7 +17,7 @@ const SUMMARY_MAX_TOKENS: u32 = 2000;
 
 pub struct BrainState {
     mem: Mutex<Memory>,
-    http: reqwest::Client,
+    pub(super) http: reqwest::Client,
     busy: AtomicBool,
     summarizing: AtomicBool,
     /// Latest rate limits each provider reported.
@@ -50,7 +50,7 @@ impl BrainState {
 }
 
 /// Brain settings from the store (moved there from the old SQLite kv on first read).
-fn brain_settings(app: &AppHandle, mem: &Memory) -> Option<Settings> {
+pub(super) fn brain_settings(app: &AppHandle, mem: &Memory) -> Option<Settings> {
     crate::settings::load(app, "brain").or_else(|| {
         let old = mem.settings()?;
         let _ = crate::settings::save(app, "brain", &old);
@@ -464,30 +464,6 @@ pub fn save_settings(
     crate::settings::save(&app, "brain", &settings)
 }
 
-/// Can the configured model look at pictures? Some(false) = known not to
-/// (Ollama reports its capabilities), None = can't tell (try and see).
-#[tauri::command]
-pub async fn model_can_see(app: AppHandle, state: State<'_, BrainState>) -> Result<Option<bool>, String> {
-    let Some(settings) = brain_settings(&app, &state.mem()) else { return Ok(None) };
-    if settings.is_anthropic() {
-        return Ok(Some(true));
-    }
-    if settings.provider != "ollama" {
-        return Ok(None);
-    }
-    let base = settings.base_url.trim_end_matches('/').trim_end_matches("/v1");
-    let resp = state
-        .http
-        .post(format!("{base}/api/show"))
-        .json(&serde_json::json!({ "model": settings.model }))
-        .send()
-        .await;
-    let Ok(resp) = resp else { return Ok(None) };
-    let v: serde_json::Value = resp.json().await.unwrap_or_default();
-    Ok(v.get("capabilities")
-        .and_then(|c| c.as_array())
-        .map(|caps| caps.iter().any(|c| c.as_str() == Some("vision"))))
-}
 
 /// "Test" button: one tiny request with these settings (typed key, else the
 /// stored one). Nothing is saved to the conversation.

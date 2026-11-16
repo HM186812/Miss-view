@@ -64,6 +64,11 @@ export function presetOf(id: string): Preset {
   return PRESETS.find((p) => p.id === id) ?? PRESETS[PRESETS.length - 1];
 }
 
+export interface Caps {
+  vision: boolean | null;
+  tools: boolean | null;
+}
+
 export function defaultSettings(id = "anthropic"): Settings {
   const p = presetOf(id);
   return { provider: p.id, base_url: p.baseUrl, model: p.defaultModel ?? "", share_apps: true };
@@ -92,6 +97,8 @@ export const brain = {
     invoke<Reply>("chat_send", { text, localTime, images: images.length ? images : null }),
   /** true / false, or null when the model doesn't say. */
   canSee: () => invoke<boolean | null>("model_can_see").catch(() => null),
+  /** What the saved model can do; null = unknown. */
+  caps: () => invoke<Caps>("model_caps").catch((): Caps => ({ vision: null, tools: null })),
   getSettings: () => invoke<{ settings: Settings | null; has_key: boolean }>("get_settings"),
   hasKey: (provider: string) => invoke<boolean>("has_key", { provider }),
   saveSettings: (settings: Settings, apiKey?: string) =>

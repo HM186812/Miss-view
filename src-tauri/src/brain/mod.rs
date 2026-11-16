@@ -2,6 +2,7 @@
 //! API calls happen here in Rust so API keys never reach the web UI.
 
 pub mod anthropic;
+pub mod caps;
 pub mod commands;
 pub mod errors;
 pub mod filter;

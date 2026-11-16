@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { brain, errorText, localTimeString } from "../ai/brain";
-import { SettingsPanel } from "../chat/SettingsPanel";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { NO_TOOLS_WARNING, SettingsPanel } from "../chat/SettingsPanel";
 import { voice, type VoiceSettings } from "../voice/voice";
 import { MicTest } from "./MicTest";
 import { appSettings } from "./api";
 import { Icon } from "./noir";
+import "./onboarding.css";
 
 const STEPS = ["ເລືອກສະໝອງ", "ທົດສອບໄມ", "ລົມຄຳທຳອິດ"] as const;
 
@@ -14,7 +16,8 @@ const STEPS = ["ເລືອກສະໝອງ", "ທົດສອບໄມ", "�
 export function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings | null>(null);
-  const [hello, setHello] = useState("ສະບາຍດີ Miss Viwe!");
+  const [hello, setHello] = useState("ສະບາຍດີ Viwe! ຂ້ອຍຊື່ ");
+  const [chatOnly, setChatOnly] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,10 +70,37 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         <section>
           <h2>ສະບາຍດີ! ມາຕັ້ງຄ່າ Miss Viwe ກັນ 👋</h2>
           <p className="muted">
-            ລາວຕ້ອງການ "ສະໝອງ" (AI) ເພື່ອລົມກັບເຈົ້າ. ບໍ່ມີ API key? ເລືອກ <b>Ollama (ໃນເຄື່ອງ)</b> ໃຊ້ຟຣີ ແລະ ບໍ່ຕ້ອງໃຊ້ເນັດ
-            (ຕ້ອງຕິດຕັ້ງ Ollama ແລະ ດາວໂຫຼດ model ກ່ອນ). ກົດ <b>Test</b> ເພື່ອກວດ, ແລ້ວ <b>ບັນທຶກ</b>.
+            ລາວຕ້ອງການ "ສະໝອງ" (AI) ເພື່ອລົມ ແລະ ເຮັດວຽກໃຫ້ເຈົ້າ. <b>ແນະນຳ: Google Gemini</b>, ໃຊ້ຟຣີ, ລົມພາສາລາວໄດ້ດີກວ່າ model
+            ໃນເຄື່ອງ, ສັ່ງງານ ແລະ ເບິ່ງຮູບໄດ້.{" "}
+            <button type="button" className="text-btn inline" onClick={() => openUrl("https://aistudio.google.com/apikey")}>
+              ເອົາ API key ຟຣີ ↗
+            </button>
           </p>
-          <SettingsPanel compact onSaved={() => setStep(1)} />
+          <p className="muted">
+            ບໍ່ຢາກໃຊ້ເນັດ? ເລືອກ <b>Ollama (ໃນເຄື່ອງ)</b> (ຕ້ອງຕິດຕັ້ງ Ollama ກ່ອນ). model ນ້ອຍລົມລາວບໍ່ຄ່ອຍຖືກ, ແລະ ບາງໂຕສັ່ງງານບໍ່ໄດ້.
+            ວາງ key → ກົດ ↻ ເລືອກ model → <b>Test</b> → <b>ບັນທຶກ</b>.
+          </p>
+          <SettingsPanel compact initialProvider="gemini" onSaved={(caps) => (caps.tools === false ? setChatOnly(true) : setStep(1))} />
+          {chatOnly && (
+            <div className="status warn-box">
+              <div>{NO_TOOLS_WARNING}</div>
+              <div className="row">
+                <button type="button" className="text-btn" onClick={() => setChatOnly(false)}>
+                  ປ່ຽນ model
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setChatOnly(false);
+                    setStep(1);
+                  }}
+                >
+                  ຕໍ່ໄປ (ລົມຢ່າງດຽວ)
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -96,6 +126,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       {step === 2 && (
         <section>
           <h2>ທັກທາຍລາວເລີຍ 💬</h2>
+          <p className="muted">ບອກຊື່ເຈົ້ານຳ: Viwe ຈະຈື່ໄວ້ ແລະ ເອີ້ນຕາມຊື່. ລາວເປັນນ້ອງສາວປາກຮ້າຍໜ້ອຍໜຶ່ງ, ແຕ່ໃຈດີ 😏</p>
           <form className="row" onSubmit={sayHello}>
             <input value={hello} onChange={(e) => setHello(e.target.value)} disabled={sending} aria-label="ຂໍ້ຄວາມທຳອິດ" />
             <button type="submit" className="primary" disabled={sending}>

@@ -5,18 +5,26 @@ import {
   defaultSettings,
   errorText,
   presetOf,
+  type Caps,
   type Settings,
 } from "../ai/brain";
 
 interface Props {
-  onSaved: () => void;
+  /** After saving, with what the saved model can do. */
+  onSaved: (caps: Caps) => void;
   /** Omitted when embedded in the settings window. */
   onClose?: () => void;
   /** Hide the memories link (onboarding). */
   compact?: boolean;
+  /** Provider to start from when nothing is saved yet. */
+  initialProvider?: string;
 }
 
-export function SettingsPanel({ onSaved, onClose, compact }: Props) {
+/** Shown when the saved model can chat but not use tools. */
+export const NO_TOOLS_WARNING =
+  "⚠ model ນີ້ລົມໄດ້ ແຕ່ສັ່ງງານບໍ່ໄດ້ (ເປີດແອັບ, ອ່ານຂ່າວ, ບັນທຶກ). ແນະນຳ Google Gemini (ຟຣີ) ຫຼື qwen3 ໃນ Ollama.";
+
+export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Props) {
   const [s, setS] = useState<Settings>(defaultSettings());
   const [key, setKey] = useState("");
   const [hasKey, setHasKey] = useState(false);
@@ -28,8 +36,15 @@ export function SettingsPanel({ onSaved, onClose, compact }: Props) {
 
   useEffect(() => {
     brain.getSettings().then((v) => {
-      if (v.settings) setS(v.settings);
-      setHasKey(v.has_key);
+      if (v.settings) {
+        setS(v.settings);
+        setHasKey(v.has_key);
+      } else if (initialProvider) {
+        setS(defaultSettings(initialProvider));
+        brain.hasKey(initialProvider).then(setHasKey);
+      } else {
+        setHasKey(v.has_key);
+      }
     });
   }, []);
 
@@ -80,7 +95,9 @@ export function SettingsPanel({ onSaved, onClose, compact }: Props) {
     }
     try {
       await brain.saveSettings({ ...s, base_url: s.base_url.trim(), model: s.model.trim() }, key);
-      onSaved();
+      const caps = await brain.caps();
+      setStatus(caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກແລ້ວ ✓");
+      onSaved(caps);
     } catch (err) {
       setStatus(`ບັນທຶກບໍ່ໄດ້: ${String(err)}`);
     }
