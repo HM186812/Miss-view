@@ -166,6 +166,27 @@ fn real_ollama() {
     assert!(!clean.is_empty());
 }
 
+/// Phase 6 check at the model level: a fresh conversation (as after a
+/// restart) with the name only in memories.md must answer "what's my name".
+/// `cargo test --lib real_memory_name -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_memory_name() {
+    let model = std::env::var("OLLAMA_MODEL").unwrap_or_else(|_| "gemma3:4b".into());
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: "http://localhost:11434/v1".into(), model: model.clone(), api_key: None };
+    let req = ChatRequest {
+        system_stable: super::prompt::stable(super::personality::DEFAULT),
+        system_memory: super::prompt::memory_block("# Memories\n- ຊື່ ສົມພອນ\n- Drives a 2012 Toyota Vios", ""),
+        messages: vec![Msg::new(Role::User, super::prompt::user_turn("ຂ້ອຍຊື່ຫຍັງ? ແລ້ວຂ້ອຍຂັບລົດຫຍັງ?", "Monday 16 November, 21:30", &[]))],
+        max_tokens: 300,
+        tools: Vec::new(),
+    };
+    let raw = tauri::async_runtime::block_on(p.chat(req, &|_| {})).unwrap().text;
+    let (clean, _) = super::filter::ReplyFilter::clean(&raw);
+    println!("model: {model}\nreply: {clean}");
+    assert!(clean.contains("ສົມພອນ"), "the name from memories.md");
+}
+
 /// "ເປີດ YouTube" against a real tool-capable Ollama model, two rounds:
 /// the model calls open_website, gets the result, then answers in text.
 /// `OLLAMA_TOOL_MODEL=qwen3:4b cargo test --lib real_ollama_tools -- --ignored --nocapture`

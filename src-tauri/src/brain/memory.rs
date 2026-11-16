@@ -164,6 +164,10 @@ impl Memory {
         rows.collect()
     }
 
+    pub fn message_count(&self) -> rusqlite::Result<usize> {
+        self.db.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get::<_, i64>(0)).map(|n| n as usize)
+    }
+
     pub fn clear(&self) -> rusqlite::Result<()> {
         self.db
             .execute_batch("DELETE FROM messages; DELETE FROM kv WHERE key IN ('summary', 'summary_upto');")
@@ -256,6 +260,44 @@ pub fn remember(path: &Path, fact: &str) -> Result<String, String> {
     Ok(format!("remembered: {fact}"))
 }
 
+/// The fact lines of memories.md ("- …" or "* …"), without the marker.
+pub fn facts(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('-') || l.starts_with('*'))
+        .map(|l| l.trim_start_matches(['-', '*']).trim().to_string())
+        .filter(|f| !f.is_empty())
+        .collect()
+}
+
+/// Remove one fact, matched exactly (Settings → ຄວາມຈຳ).
+pub fn remove_fact(path: &Path, fact: &str) -> Result<(), String> {
+    let old = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut removed = false;
+    let kept: Vec<&str> = old
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            let is_it = !removed && (t.starts_with('-') || t.starts_with('*')) && t.trim_start_matches(['-', '*']).trim() == fact.trim();
+            removed |= is_it;
+            !is_it
+        })
+        .collect();
+    if !removed {
+        return Err("that memory is not there any more".into());
+    }
+    std::fs::write(path, format!("{}\n", kept.join("\n").trim_end())).map_err(|e| e.to_string())
+}
+
+/// Start memories.md over from the template; the old file goes to the
+/// Recycle Bin so a wrong click can be undone.
+pub fn erase(path: &Path) -> Result<(), String> {
+    if path.exists() {
+        trash::delete(path).map_err(|e| format!("could not move memories.md to the Recycle Bin: {e}"))?;
+    }
+    std::fs::write(path, MEMORIES_TEMPLATE).map_err(|e| e.to_string())
+}
+
 /// Remove the memory lines containing `text` (the forget tool).
 pub fn forget(path: &Path, text: &str) -> Result<String, String> {
     let needle = text.trim().to_lowercase();
@@ -285,6 +327,22 @@ pub fn forget(path: &Path, text: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn facts_list_and_exact_removal() {
+        assert_eq!(facts(MEMORIES_TEMPLATE), Vec::<String>::new(), "the template has no facts");
+        assert_eq!(facts("# M\n\n- likes cats\n* drives a Vios\nplain line\n-   \n"), ["likes cats", "drives a Vios"]);
+
+        let d = std::env::temp_dir().join(format!("viwe-facts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("memories.md");
+        std::fs::write(&p, "# M\n- likes cats\n- likes cats a lot\n- drives a Vios\n").unwrap();
+        remove_fact(&p, "likes cats").unwrap();
+        assert_eq!(facts(&std::fs::read_to_string(&p).unwrap()), ["likes cats a lot", "drives a Vios"], "exact match only");
+        assert!(remove_fact(&p, "likes cats").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn remember_and_forget_lines() {

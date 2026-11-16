@@ -18,7 +18,7 @@ export interface GeneralSettings {
   onboarded: boolean;
 }
 
-export type Section = "onboarding" | "brain" | "voice" | "character" | "tools" | "news" | "usage" | "skills" | "general";
+export type Section = "onboarding" | "brain" | "voice" | "character" | "memory" | "tools" | "news" | "usage" | "skills" | "general";
 
 export const appSettings = {
   appearance: () => invoke<Appearance>("appearance_get"),

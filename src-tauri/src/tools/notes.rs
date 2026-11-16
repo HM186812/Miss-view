@@ -124,6 +124,18 @@ fn notes_in(root: &Path, section: &str) -> Result<Vec<NoteFile>, String> {
     Ok(out)
 }
 
+/// (section key, folder name, number of notes) for each section.
+pub fn counts(root: &Path) -> Vec<(&'static str, &'static str, usize)> {
+    SECTIONS
+        .iter()
+        .map(|(key, folder)| {
+            let mut v = Vec::new();
+            md_files(&root.join(folder), None, &mut v);
+            (*key, *folder, v.len())
+        })
+        .collect()
+}
+
 fn age(modified: SystemTime, now: SystemTime) -> String {
     let days = now.duration_since(modified).map_or(0, |d| d.as_secs() / 86_400);
     match days {

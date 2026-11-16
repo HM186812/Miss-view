@@ -6,6 +6,7 @@ pub mod commands;
 pub mod errors;
 pub mod filter;
 pub mod memory;
+pub mod memory_commands;
 pub mod openai;
 pub mod personality;
 pub mod prompt;

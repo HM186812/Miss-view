@@ -1,6 +1,6 @@
 /** Line icons for the settings window. */
 
-type IconName = "brain" | "mic" | "person" | "shield" | "sliders" | "check" | "gauge" | "book" | "news";
+type IconName = "brain" | "mic" | "person" | "shield" | "sliders" | "check" | "gauge" | "book" | "news" | "memory";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   brain: (
@@ -41,6 +41,12 @@ const PATHS: Record<IconName, React.ReactNode> = {
       <path d="M4.5 17a8 8 0 1 1 15 0" />
       <path d="M12 13l3.5-4" />
       <circle cx="12" cy="13" r="1.2" />
+    </>
+  ),
+  memory: (
+    <>
+      <rect x="4" y="4.5" width="16" height="4.5" rx="1" />
+      <path d="M5.5 9v9.5A1.5 1.5 0 0 0 7 20h10a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4" />
     </>
   ),
   news: (

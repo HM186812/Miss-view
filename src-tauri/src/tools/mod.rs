@@ -24,6 +24,16 @@ use crate::brain::{ToolCall, ToolResult, ToolSpec};
 use catalog::Level;
 pub use commands::*;
 pub use describe::describe;
+
+/// The knowledge base folder (DocumentsMiss Viwe).
+pub fn notes_root(app: &AppHandle) -> Result<PathBuf, String> {
+    notes::root(app)
+}
+
+/// Notes per section, for Settings → ຄວາມຈຳ.
+pub fn note_counts(root: &std::path::Path) -> Vec<(&'static str, &'static str, usize)> {
+    notes::counts(root)
+}
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
