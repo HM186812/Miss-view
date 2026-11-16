@@ -23,6 +23,10 @@ export interface Ask {
   args: Record<string, unknown>;
   /** Read-only tool: may be allowed until the app closes. */
   session_ok: boolean;
+  /** plan_task: the steps to approve. */
+  steps: string[];
+  /** Extra care needed (a Send / Pay / Delete button). */
+  warning: string | null;
 }
 
 export interface Step {
@@ -40,7 +44,7 @@ export interface LogEntry {
   tool: string;
   level?: Level;
   args?: Record<string, unknown>;
-  decision: "auto" | "allowed" | "session" | "denied" | "stopped" | "disabled" | "invalid";
+  decision: "auto" | "allowed" | "session" | "task" | "denied" | "stopped" | "disabled" | "invalid";
   ok?: boolean;
   result?: string;
   error?: string;
@@ -72,6 +76,7 @@ export function useToolActivity() {
   const [asks, setAsks] = useState<Ask[]>([]);
   const [steps, setSteps] = useState<Step[]>([]);
   const [looking, setLooking] = useState(false);
+  const [controlling, setControlling] = useState(false);
 
   useEffect(() => {
     const offs = [
@@ -87,9 +92,11 @@ export function useToolActivity() {
         }),
       ),
       listen<boolean>("tool-looking", (e) => setLooking(e.payload)),
+      listen<boolean>("tool-controlling", (e) => setControlling(e.payload)),
       listen("tool-stopped", () => {
         setAsks([]);
         setLooking(false);
+        setControlling(false);
       }),
     ];
     return () => {
@@ -97,5 +104,5 @@ export function useToolActivity() {
     };
   }, []);
 
-  return { asks, steps, looking, clearSteps: () => setSteps([]) };
+  return { asks, steps, looking, controlling, clearSteps: () => setSteps([]) };
 }

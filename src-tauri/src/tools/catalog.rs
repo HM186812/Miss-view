@@ -47,6 +47,12 @@ fn path_schema() -> Value {
 /// answering every time. Nothing that changes the computer belongs here.
 pub const SESSION_OK: &[&str] = &["list_windows", "read_window", "read_file", "list_folder"];
 
+/// Screen tools an approved plan_task covers until the message is done.
+/// Files, skills, memory and every danger-level tool still ask each time,
+/// and so do clicks on sensitive buttons (uia::sensitive).
+pub const TASK_OK: &[&str] =
+    &["open_app", "screenshot", "click", "click_element", "type_text", "press_keys", "scroll", "drag", "list_windows", "read_window"];
+
 /// Fixed order: the list is part of the cached prompt prefix.
 pub const TOOLS: &[Tool] = &[
     Tool {
@@ -264,9 +270,70 @@ pub const TOOLS: &[Tool] = &[
         name: "screenshot",
         level: Level::Ask,
         label: "ເບິ່ງໜ້າຈໍ",
-        description: "Take a screenshot of the main screen to see what is on it. Needed before click. \
-                      Coordinates for click are pixels in this screenshot.",
-        schema: || obj(json!({}), &[]),
+        description: "Take a screenshot to see what is on the screen. Needed before click, scroll at a point, or drag. \
+                      Coordinates are pixels in this screenshot.",
+        schema: || obj(json!({ "screen": { "type": "integer", "minimum": 1, "description": "Screen number when there are several; default the main screen" } }), &[]),
+    },
+    Tool {
+        name: "plan_task",
+        level: Level::Ask,
+        label: "ຂໍອະນຸຍາດເຮັດວຽກນີ້",
+        description: "Before a task with several steps on the screen (opening apps, clicking, typing), show the user your plan. \
+                      Once they approve, the screen tools stop asking until this message is done.",
+        schema: || {
+            obj(
+                json!({
+                    "goal": { "type": "string", "description": "The task in one line, in the user's language" },
+                    "steps": { "type": "array", "items": { "type": "string" }, "maxItems": 15, "description": "Short steps, in the user's language" }
+                }),
+                &["goal", "steps"],
+            )
+        },
+    },
+    Tool {
+        name: "click_element",
+        level: Level::Ask,
+        label: "ກົດປຸ່ມ",
+        description: "Press a button, menu item, link, tab or checkbox by its visible name, or focus a text field. \
+                      More exact than click and needs no screenshot: prefer it whenever the control has a name.",
+        schema: || {
+            obj(
+                json!({
+                    "name": { "type": "string", "description": "The control's visible text, e.g. 'Save', 'File', 'Search'" },
+                    "window": { "type": "string", "description": "Part of the window's title or app name; empty = the window in front" }
+                }),
+                &["name"],
+            )
+        },
+    },
+    Tool {
+        name: "scroll",
+        level: Level::Ask,
+        label: "ເລື່ອນໜ້າ",
+        description: "Scroll with the mouse wheel, optionally over a point of the latest screenshot.",
+        schema: || {
+            obj(
+                json!({
+                    "direction": { "type": "string", "enum": ["up", "down", "left", "right"] },
+                    "amount": { "type": "integer", "minimum": 1, "maximum": 30, "description": "Wheel clicks; default 5" },
+                    "x": { "type": "integer" },
+                    "y": { "type": "integer" }
+                }),
+                &["direction"],
+            )
+        },
+    },
+    Tool {
+        name: "drag",
+        level: Level::Ask,
+        label: "ລາກ",
+        description: "Drag with the left mouse button from one point of the latest screenshot to another.",
+        schema: || {
+            obj(
+                json!({ "from_x": { "type": "integer" }, "from_y": { "type": "integer" }, "to_x": { "type": "integer" }, "to_y": { "type": "integer" } }),
+                &["from_x", "from_y", "to_x", "to_y"],
+            )
+        },
     },
     Tool {
         name: "click",
@@ -348,6 +415,7 @@ pub fn validate(schema: &Value, input: &Value) -> Result<(), String> {
             Some("string") => v.is_string(),
             Some("integer") | Some("number") => v.is_number(),
             Some("boolean") => v.is_boolean(),
+            Some("array") => v.is_array(),
             _ => true,
         };
         if !ok {
@@ -389,45 +457,3 @@ mod tests {
     }
 }
 
-/// One line describing a call, for the step list and the Allow/Deny card.
-pub fn describe(name: &str, input: &Value) -> String {
-    let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let label = find(name).map_or(name, |t| t.label);
-    let detail = match name {
-        "open_website" => s("url"),
-        "search_youtube" => s("query"),
-        "get_news" => [s("topic"), s("query")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "),
-        "open_app" => s("name"),
-        "media_control" | "volume" | "power" => {
-            let steps = input.get("steps").and_then(Value::as_f64).map(|n| format!(" ×{n}")).unwrap_or_default();
-            format!("{}{steps}", s("action"))
-        }
-        "click" => format!(
-            "({}, {}){}",
-            input.get("x").and_then(Value::as_f64).unwrap_or(0.0).round(),
-            input.get("y").and_then(Value::as_f64).unwrap_or(0.0).round(),
-            if input.get("double").and_then(Value::as_bool) == Some(true) { " ×2" } else { "" }
-        ),
-        "type_text" => format!("“{}”", super::exec::truncate(&s("text"), 60)),
-        "press_keys" => s("keys"),
-        "run_terminal" => super::exec::truncate(&s("command"), 120),
-        "delete_file" => s("path"),
-        "read_window" => s("window"),
-        "save_note" => format!("{} / {}", s("section"), s("title")),
-        "read_note" => s("name"),
-        "search_notes" => s("query"),
-        "remember" => format!("“{}”", super::exec::truncate(&s("fact"), 80)),
-        "forget" => s("text"),
-        "read_file" | "list_folder" => s("path"),
-        "write_file" => {
-            let warn = if input.get("overwrite").and_then(Value::as_bool) == Some(true) { " ⚠ ຂຽນທັບໄຟລ໌ເກົ່າ" } else { "" };
-            format!("{}{warn}", s("path"))
-        }
-        "install_skill" => {
-            let warn = if input.get("replace").and_then(Value::as_bool) == Some(true) { " ⚠ ແທນ skill ເກົ່າ" } else { "" };
-            format!("{}{warn}", s("name"))
-        }
-        _ => String::new(),
-    };
-    if detail.is_empty() { label.to_string() } else { format!("{label}: {detail}") }
-}

@@ -211,7 +211,8 @@ pub async fn chat_send(
         if reply.calls.is_empty() {
             break;
         }
-        if rounds >= tools::MAX_ROUNDS {
+        let limit = if tool_state.task_approved() { tools::TASK_ROUNDS } else { tools::MAX_ROUNDS };
+        if rounds >= limit {
             notice = Some(TOO_MANY_STEPS.to_string());
             break;
         }

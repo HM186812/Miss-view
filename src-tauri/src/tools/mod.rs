@@ -10,15 +10,20 @@
 
 pub mod catalog;
 pub mod exec;
+mod commands;
+mod describe;
 mod files;
 mod input;
+mod screen;
+mod uia;
 mod focus;
 mod notes;
-mod screen_text;
+pub(crate) mod screen_text;
 
 use crate::brain::{ToolCall, ToolResult, ToolSpec};
 use catalog::Level;
-pub use catalog::describe;
+pub use commands::*;
+pub use describe::describe;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -33,6 +38,8 @@ use tokio::sync::oneshot;
 
 /// Most tool rounds per message.
 pub const MAX_ROUNDS: usize = 10;
+/// Most tool rounds once the user approved a screen task (plan_task).
+pub const TASK_ROUNDS: usize = 30;
 /// Unanswered questions count as Deny after this.
 const ASK_TIMEOUT: Duration = Duration::from_secs(120);
 /// Always-on stop key.
@@ -91,6 +98,8 @@ pub struct ToolState {
     next_id: AtomicU64,
     cancel: AtomicBool,
     running: AtomicBool,
+    /// The user approved a plan_task in this message: screen tools stop asking.
+    task_ok: AtomicBool,
     last_shot: Mutex<Option<exec::Shot>>,
 }
 
@@ -105,6 +114,7 @@ impl ToolState {
             next_id: AtomicU64::new(1),
             cancel: AtomicBool::new(false),
             running: AtomicBool::new(false),
+            task_ok: AtomicBool::new(false),
             last_shot: Mutex::new(None),
         }
     }
@@ -113,6 +123,11 @@ impl ToolState {
     pub fn offered(&self) -> Vec<ToolSpec> {
         let s = self.settings.lock().unwrap();
         catalog::TOOLS.iter().filter(|t| s.mode(t) != Mode::Off).map(catalog::Tool::spec).collect()
+    }
+
+    /// A screen task was approved in this message (more rounds allowed).
+    pub fn task_approved(&self) -> bool {
+        self.task_ok.load(Ordering::SeqCst)
     }
 
     pub fn cancelled(&self) -> bool {
@@ -159,6 +174,8 @@ pub fn stop(app: &AppHandle) {
     t.deny_all_pending();
     // The stop key also takes back "allow until the app closes".
     t.session.lock().unwrap().clear();
+    t.task_ok.store(false, Ordering::SeqCst);
+    let _ = app.emit("tool-controlling", false);
     if let Some(v) = app.try_state::<crate::voice::VoiceState>() {
         crate::voice::stop_speaking(&v);
         // Hang up a call too.
@@ -179,6 +196,7 @@ impl TaskGuard {
         let t = app.state::<ToolState>();
         t.cancel.store(false, Ordering::SeqCst);
         t.running.store(true, Ordering::SeqCst);
+        t.task_ok.store(false, Ordering::SeqCst);
         Self { app: app.clone() }
     }
 
@@ -194,6 +212,10 @@ impl Drop for TaskGuard {
     fn drop(&mut self) {
         let t = self.app.state::<ToolState>();
         t.running.store(false, Ordering::SeqCst);
+        // An approved task lasts for one message only.
+        if t.task_ok.swap(false, Ordering::SeqCst) {
+            let _ = self.app.emit("tool-controlling", false);
+        }
         t.deny_all_pending();
         let _ = self.app.global_shortcut().unregister(STOP_WHILE_RUNNING);
         let _ = self.app.emit("tool-looking", false);
@@ -211,6 +233,10 @@ struct AskDto {
     args: Value,
     /// Offer "allow until the app closes" (read-only tools only).
     session_ok: bool,
+    /// plan_task: the steps to approve.
+    steps: Vec<String>,
+    /// Why this one needs extra care (e.g. a Send or Pay button).
+    warning: Option<String>,
 }
 
 /// The user's answer to an Allow / Deny card.
@@ -277,13 +303,25 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
         *t.work_window.lock().unwrap() = Some(w);
     }
 
-    let session_ok = catalog::SESSION_OK.contains(&tool.name);
+    // What a click lands on: sensitive buttons (send, pay, delete, sign in)
+    // ask every time, even inside an approved task.
+    let target = target_name(app, tool.name, &input).await;
+    let risky = target.as_deref().is_some_and(uia::sensitive);
+    let summary = match &target {
+        Some(name) if tool.name == "click" => format!("{summary} · “{name}”"),
+        _ => summary,
+    };
+    let warning = risky.then(|| format!("ປຸ່ມ “{}” ອາດສົ່ງ, ຈ່າຍເງິນ, ລຶບ ຫຼື ເຂົ້າສູ່ລະບົບ. ກວດໃຫ້ແນ່ໃຈ.", target.clone().unwrap_or_default()));
+    let session_ok = catalog::SESSION_OK.contains(&tool.name) && !risky;
     let allowed_for_session = session_ok && t.session.lock().unwrap().contains(tool.name);
+    let in_task = !risky && t.task_ok.load(Ordering::SeqCst) && catalog::TASK_OK.contains(&tool.name);
     let decision = if mode == Mode::Ask && allowed_for_session {
         "session"
+    } else if mode == Mode::Ask && in_task {
+        "task"
     } else if mode == Mode::Ask {
         emit_step(&summary, "asking", "");
-        let answer = ask(app, tool, &summary, &input, session_ok).await;
+        let answer = ask(app, tool, &summary, &input, session_ok, warning).await;
         if answer == Answer::AllowSession && session_ok {
             t.session.lock().unwrap().insert(tool.name);
         }
@@ -296,6 +334,10 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
             } else {
                 "The user denied this action. Don't try it again unless they ask.".into()
             });
+        }
+        if tool.name == "plan_task" {
+            t.task_ok.store(true, Ordering::SeqCst);
+            let _ = app.emit("tool-controlling", true);
         }
         "allowed"
     } else {
@@ -311,7 +353,7 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
         }
     }
     emit_step(&summary, "running", "");
-    let looking = matches!(tool.name, "screenshot" | "read_window" | "list_windows" | "read_file" | "list_folder");
+    let looking = matches!(tool.name, "screenshot" | "read_window" | "list_windows" | "read_file" | "list_folder" | "click_element");
     if looking {
         let _ = app.emit("tool-looking", true);
     }
@@ -349,14 +391,31 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
 }
 
 /// Show Allow / Deny and wait. Deny on timeout or stop.
-async fn ask(app: &AppHandle, tool: &catalog::Tool, summary: &str, input: &Value, session_ok: bool) -> Answer {
+/// The name of what a click would press, if it can be known beforehand.
+async fn target_name(app: &AppHandle, tool: &str, input: &Value) -> Option<String> {
+    match tool {
+        "click_element" => input.get("name").and_then(Value::as_str).map(str::to_string),
+        "click" => {
+            let (x, y) = screen::click_point(input, &app.state::<ToolState>().last_shot)?;
+            tauri::async_runtime::spawn_blocking(move || uia::name_at(x, y)).await.ok().flatten()
+        }
+        _ => None,
+    }
+}
+
+async fn ask(app: &AppHandle, tool: &catalog::Tool, summary: &str, input: &Value, session_ok: bool, warning: Option<String>) -> Answer {
+    let steps: Vec<String> = input
+        .get("steps")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
     let t = app.state::<ToolState>();
     let id = t.next_id.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = oneshot::channel();
     t.pending.lock().unwrap().insert(id, tx);
     let _ = app.emit(
         "tool-ask",
-        AskDto { id, tool: tool.name.into(), label: tool.label.into(), level: tool.level, summary: summary.into(), args: input.clone(), session_ok },
+        AskDto { id, tool: tool.name.into(), label: tool.label.into(), level: tool.level, summary: summary.into(), args: input.clone(), session_ok, steps, warning },
     );
     let answer = match tokio::time::timeout(ASK_TIMEOUT, rx).await {
         Ok(Ok(a)) => a,
@@ -367,155 +426,5 @@ async fn ask(app: &AppHandle, tool: &catalog::Tool, summary: &str, input: &Value
     if t.cancelled() { Answer::Deny } else { answer }
 }
 
-// ------------------------------------------------------------------ commands
-
-#[derive(Serialize)]
-pub struct ToolView {
-    name: &'static str,
-    label: &'static str,
-    level: Level,
-    mode: Mode,
-    /// Modes the user may pick for this tool.
-    choices: Vec<Mode>,
-}
-
-#[tauri::command]
-pub fn tools_get(state: State<'_, ToolState>) -> Vec<ToolView> {
-    let s = state.settings.lock().unwrap();
-    catalog::TOOLS
-        .iter()
-        .map(|t| ToolView {
-            name: t.name,
-            label: t.label,
-            level: t.level,
-            mode: s.mode(t),
-            choices: match t.level {
-                Level::Safe => vec![Mode::Auto, Mode::Ask, Mode::Off],
-                Level::Ask | Level::Danger => vec![Mode::Ask, Mode::Off],
-            },
-        })
-        .collect()
-}
-
-#[tauri::command]
-pub fn tools_save(app: AppHandle, state: State<'_, ToolState>, modes: BTreeMap<String, Mode>) -> Result<(), String> {
-    let mut clean = BTreeMap::new();
-    for (name, mode) in modes {
-        let tool = catalog::find(&name).ok_or_else(|| format!("unknown tool {name}"))?;
-        let mode = clamp(tool.level, mode);
-        if mode != default_mode(tool.level) {
-            clean.insert(name, mode);
-        }
-    }
-    let settings = ToolSettings { modes: clean };
-    crate::settings::save(&app, "tools", &settings)?;
-    *state.settings.lock().unwrap() = settings;
-    Ok(())
-}
-
-#[tauri::command]
-pub fn tool_answer(state: State<'_, ToolState>, id: u64, allow: bool, session: Option<bool>) {
-    if let Some(tx) = state.pending.lock().unwrap().remove(&id) {
-        let _ = tx.send(match (allow, session.unwrap_or(false)) {
-            (false, _) => Answer::Deny,
-            (true, false) => Answer::Allow,
-            (true, true) => Answer::AllowSession,
-        });
-    }
-}
-
-#[tauri::command]
-pub fn tools_stop(app: AppHandle) {
-    stop(&app);
-}
-
-/// Latest log entries, newest first.
-#[tauri::command]
-pub fn tool_log_recent(state: State<'_, ToolState>, limit: Option<usize>) -> Vec<Value> {
-    let text = std::fs::read_to_string(&state.log_path).unwrap_or_default();
-    text.lines()
-        .rev()
-        .take(limit.unwrap_or(50).min(500))
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect()
-}
-
-#[tauri::command]
-pub fn open_tool_log(app: AppHandle, state: State<'_, ToolState>) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    if !state.log_path.exists() {
-        std::fs::write(&state.log_path, "").map_err(|e| e.to_string())?;
-    }
-    app.opener().open_path(state.log_path.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn levels_cap_the_mode() {
-        assert_eq!(clamp(Level::Safe, Mode::Auto), Mode::Auto);
-        assert_eq!(clamp(Level::Ask, Mode::Auto), Mode::Ask);
-        assert_eq!(clamp(Level::Danger, Mode::Auto), Mode::Ask);
-        assert_eq!(clamp(Level::Danger, Mode::Off), Mode::Off);
-    }
-
-    #[test]
-    fn dangerous_tools_start_off_and_ask_when_enabled() {
-        let mut s = ToolSettings::default();
-        let term = catalog::find("run_terminal").unwrap();
-        assert_eq!(s.mode(term), Mode::Off);
-        s.modes.insert("run_terminal".into(), Mode::Auto); // even a hand-edited file can't skip asking
-        assert_eq!(s.mode(term), Mode::Ask);
-        assert_eq!(s.mode(catalog::find("open_website").unwrap()), Mode::Auto);
-        assert_eq!(s.mode(catalog::find("screenshot").unwrap()), Mode::Ask);
-    }
-
-    #[test]
-    fn only_read_only_ask_tools_can_be_allowed_for_the_session() {
-        for name in catalog::SESSION_OK {
-            let tool = catalog::find(name).unwrap_or_else(|| panic!("{name} is not a tool"));
-            assert_eq!(tool.level, Level::Ask, "{name}");
-        }
-        for never in ["write_file", "install_skill", "forget", "save_note", "click", "type_text", "press_keys", "screenshot", "run_terminal", "delete_file", "power"] {
-            assert!(!catalog::SESSION_OK.contains(&never), "{never} changes things or shows the whole screen");
-        }
-    }
-
-    #[test]
-    fn new_tools_have_the_agreed_levels() {
-        let level = |n| catalog::find(n).unwrap().level;
-        for n in ["list_notes", "read_note", "search_notes", "remember"] {
-            assert_eq!(level(n), Level::Safe, "{n}");
-        }
-        for n in ["read_file", "list_folder", "write_file", "install_skill", "forget", "save_note", "read_window", "list_windows"] {
-            assert_eq!(level(n), Level::Ask, "{n}");
-        }
-        let d = describe("write_file", &json!({ "path": "~\\a.py", "overwrite": true }));
-        assert!(d.contains("⚠"), "{d}");
-    }
-
-    #[test]
-    fn offered_tools_skip_disabled_ones() {
-        let st = ToolState::new(std::env::temp_dir().join("mv-tools-test.jsonl"), ToolSettings::default());
-        let names: Vec<String> = st.offered().into_iter().map(|t| t.name).collect();
-        assert!(names.contains(&"open_website".to_string()));
-        assert!(!names.contains(&"run_terminal".to_string()));
-        assert!(!names.contains(&"delete_file".to_string()));
-    }
-
-    #[test]
-    fn describes_calls_in_words() {
-        assert_eq!(describe("open_website", &json!({ "url": "https://youtube.com" })), "ເປີດເວັບໄຊ: https://youtube.com");
-        assert_eq!(describe("click", &json!({ "x": 10.4, "y": 20, "double": true })), "ຄລິກເມົາສ໌: (10, 20) ×2");
-        assert_eq!(describe("screenshot", &json!({})), "ເບິ່ງໜ້າຈໍ");
-    }
-
-    #[test]
-    fn stop_shortcuts_are_recognized() {
-        assert!(is_stop_shortcut(&"Ctrl+Alt+P".parse().unwrap()));
-        assert!(is_stop_shortcut(&"Escape".parse().unwrap()));
-        assert!(!is_stop_shortcut(&"Ctrl+Alt+Space".parse().unwrap()));
-    }
-}
+mod tests;

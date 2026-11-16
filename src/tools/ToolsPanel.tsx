@@ -10,6 +10,7 @@ const DECISION: Record<LogEntry["decision"], string> = {
   auto: "ເຮັດເລີຍ",
   allowed: "ອະນຸຍາດ",
   session: "ອະນຸຍາດແລ້ວ (ຈົນປິດແອັບ)",
+  task: "ໃນວຽກທີ່ອະນຸຍາດແລ້ວ",
   denied: "ບໍ່ອະນຸຍາດ",
   stopped: "ຢຸດ",
   disabled: "ປິດຢູ່",

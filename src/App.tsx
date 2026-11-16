@@ -10,6 +10,7 @@ import { useCallState, useVoice, voice, voiceErrorText } from "./voice/voice";
 import { CallBar } from "./voice/CallBar";
 import { useToolActivity } from "./tools/tools";
 import { ApprovalCard } from "./tools/ApprovalCard";
+import { ControlBar } from "./tools/ControlBar";
 import { appSettings, type Appearance } from "./settings/api";
 import { useNowPlaying } from "./media/media";
 import { tellSeated } from "./media/player";
@@ -239,6 +240,7 @@ function App() {
   return (
     <main className="stage">
       {activity.asks[0] && <ApprovalCard key={activity.asks[0].id} ask={activity.asks[0]} />}
+      {activity.controlling && <ControlBar />}
       {call !== "off" && <CallBar state={call} />}
       {panel === "chat" && (
         <ChatPanel

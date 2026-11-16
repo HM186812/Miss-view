@@ -2,9 +2,11 @@
 //! on a blocking thread.
 
 use crate::brain::ImageData;
-use base64::Engine;
 use super::input::{chord, enigo, parse_keys, tap};
-use enigo::{Button, Coordinate, Direction, Key, Keyboard, Mouse};
+use super::screen::{click, click_element, drag, screenshot, scroll};
+#[cfg(test)]
+use super::screen::fit_width;
+use enigo::{Key, Keyboard};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -14,7 +16,7 @@ use tauri_plugin_opener::OpenerExt;
 
 /// Screenshots sent to the model are at most this wide.
 pub const SHOT_MAX_WIDTH: u32 = 1280;
-const JPEG_QUALITY: u8 = 70;
+pub(super) const JPEG_QUALITY: u8 = 70;
 const TERMINAL_TIMEOUT: Duration = Duration::from_secs(60);
 const OUTPUT_LIMIT: usize = 4000;
 
@@ -23,7 +25,7 @@ pub struct Output {
     pub image: Option<ImageData>,
 }
 
-fn text(s: impl Into<String>) -> Result<Output, String> {
+pub(super) fn text(s: impl Into<String>) -> Result<Output, String> {
     Ok(Output { text: s.into(), image: None })
 }
 
@@ -52,7 +54,7 @@ pub struct Ctx<'a> {
     pub last_shot: &'a Mutex<Option<Shot>>,
 }
 
-fn s<'a>(input: &'a Value, k: &str) -> &'a str {
+pub(super) fn s<'a>(input: &'a Value, k: &str) -> &'a str {
     input.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
@@ -116,9 +118,16 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
             s(input, "instructions"),
             input.get("replace").and_then(Value::as_bool).unwrap_or(false),
         )?),
-        "screenshot" => screenshot(ctx.last_shot),
+        "screenshot" => screenshot(ctx.last_shot, input.get("screen").and_then(Value::as_u64).map(|n| n as usize)),
         "click" => click(input, ctx.last_shot),
+        "click_element" => click_element(s(input, "name"), s(input, "window")),
+        "scroll" => scroll(input, ctx.last_shot),
+        "drag" => drag(input, ctx.last_shot),
+        "plan_task" => text("The user approved this plan. Do the steps now without asking again; screen tools won't ask until this message is done."),
         "type_text" => {
+            if super::uia::focused_is_password() {
+                return Err("the focused field is a password box. Never type passwords: ask the user to type it themselves.".into());
+            }
             let t = s(input, "text");
             if t.chars().count() > 2000 {
                 return Err("text too long (max 2000 characters)".into());
@@ -230,69 +239,6 @@ fn open_app(app: &AppHandle, name: &str) -> Result<Output, String> {
     // Not in the Start menu: let Windows resolve it (PATH / App Paths), e.g. "notepad".
     app.opener().open_path(name, None::<&str>).map_err(|_| format!("couldn't find an app called {name}"))?;
     text(format!("opened {name}"))
-}
-
-// ------------------------------------------------------------------ screen
-
-fn screenshot(last: &Mutex<Option<Shot>>) -> Result<Output, String> {
-    let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
-    let mon = monitors
-        .iter()
-        .find(|m| m.is_primary().unwrap_or(false))
-        .or(monitors.first())
-        .ok_or("no screen found")?;
-    let img = mon.capture_image().map_err(|e| format!("screenshot failed: {e}"))?;
-    let (w, h) = (img.width(), img.height());
-    let (nw, nh) = fit_width(w, h, SHOT_MAX_WIDTH);
-    let small = if nw == w { img } else { image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle) };
-    let rgb = image::DynamicImage::ImageRgba8(small).to_rgb8();
-    let mut jpeg = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
-        .encode_image(&rgb)
-        .map_err(|e| e.to_string())?;
-    let shot = Shot {
-        origin_x: mon.x().unwrap_or(0),
-        origin_y: mon.y().unwrap_or(0),
-        scale: w as f64 / nw as f64,
-        width: nw,
-        height: nh,
-    };
-    *last.lock().unwrap() = Some(shot);
-    Ok(Output {
-        text: format!("Screenshot of the main screen, {nw}x{nh} pixels. Use these pixel coordinates for click."),
-        image: Some(ImageData {
-            media_type: "image/jpeg".into(),
-            base64: base64::engine::general_purpose::STANDARD.encode(&jpeg),
-        }),
-    })
-}
-
-pub fn fit_width(w: u32, h: u32, max_w: u32) -> (u32, u32) {
-    if w <= max_w {
-        return (w, h);
-    }
-    (max_w, ((h as f64) * max_w as f64 / w as f64).round().max(1.0) as u32)
-}
-
-fn click(input: &Value, last: &Mutex<Option<Shot>>) -> Result<Output, String> {
-    let shot = last.lock().unwrap().ok_or("take a screenshot first, then click using its coordinates")?;
-    let x = input.get("x").and_then(Value::as_f64).unwrap_or(0.0);
-    let y = input.get("y").and_then(Value::as_f64).unwrap_or(0.0);
-    let (sx, sy) = shot.to_screen(x, y);
-    let button = match s(input, "button") {
-        "right" => Button::Right,
-        "middle" => Button::Middle,
-        _ => Button::Left,
-    };
-    let mut e = enigo()?;
-    e.move_mouse(sx, sy, Coordinate::Abs).map_err(|e| e.to_string())?;
-    std::thread::sleep(Duration::from_millis(60));
-    let times = if input.get("double").and_then(Value::as_bool).unwrap_or(false) { 2 } else { 1 };
-    for _ in 0..times {
-        e.button(button, Direction::Click).map_err(|e| e.to_string())?;
-        std::thread::sleep(Duration::from_millis(40));
-    }
-    text(format!("clicked at ({}, {}) in the screenshot", x.round(), y.round()))
 }
 
 // ------------------------------------------------------------------ dangerous
@@ -452,7 +398,7 @@ mod real {
     fn real_screenshot() {
         let last = std::sync::Mutex::new(None);
         let t = std::time::Instant::now();
-        let out = super::screenshot(&last).unwrap();
+        let out = super::screenshot(&last, None).unwrap();
         let shot = last.lock().unwrap().unwrap();
         let img = out.image.unwrap();
         println!("{} | {:?} | jpeg base64 {} KB | {:?}", out.text, shot, img.base64.len() / 1024, t.elapsed());

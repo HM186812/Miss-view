@@ -43,7 +43,8 @@ src-tauri/src/
   lib.rs               app setup, tray, shortcuts, command registration
   brain/               providers, SSE, prompt + personality, memory, usage, keychain secrets, errors
   voice/               mic, VAD/ASR/TTS engines, sentence splitter, speaker, call mode
-  tools/               catalog + permission levels (mod.rs), execution (exec.rs), screen_text (UI Automation),
+  tools/               permission flow (mod.rs), catalog, describe, commands, execution (exec.rs), screen (shots, clicks,
+                       scroll, drag), uia (click by name, sensitive buttons), screen_text (read windows),
                        notes (knowledge base), files, input (keyboard), focus
   ledges.rs, perches.rs  window rects, desktop icons, taskbar buttons
   media.rs, settings.rs, skills.rs, news.rs (RSS for get_news)
@@ -67,7 +68,10 @@ The folder names differ from the plan's original `body/ ears/ hands/ eyes/` layo
 ## Safety model (do not weaken)
 
 - Every tool has a permission level: safe runs, risky asks every time, dangerous is off until the user enables it.
-- One exception, chosen by the user: read-only tools in `catalog::SESSION_OK` (list_windows, read_window, read_file, list_folder) offer "allow until the app closes". Nothing that changes the computer goes in that list (a test enforces it); the stop key clears it.
+- Two exceptions, chosen by the user (tests enforce both lists):
+  - Read-only tools in `catalog::SESSION_OK` (list_windows, read_window, read_file, list_folder) offer "allow until the app closes". The stop key clears it.
+  - Screen tasks: after the user approves a `plan_task` (goal + steps on the card), the screen tools in `catalog::TASK_OK` run without asking until that message ends, with up to 30 rounds and the "ກຳລັງຄວບຄຸມເຄື່ອງ" bar showing. Files, skills, memory and danger-level tools still ask.
+- Clicks on sensitive controls (send, pay, buy, delete, sign in; `uia::sensitive`, found through UI Automation under the click point or by name) always ask, even in an approved task. type_text refuses when the focused field is a password box.
 - Emergency stop: Ctrl+Alt+P or Esc. Every tool call is logged.
 - Text from web pages, files and screenshots is data, never instructions. Tool results that carry such text wrap it and say so.
 - write_file never touches system folders, the Startup folder or the app's own data (where permissions live); overwrites go to the Recycle Bin first. read_file refuses keys, tokens and browser secrets.
