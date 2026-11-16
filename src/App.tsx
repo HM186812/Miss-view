@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Pose } from "./ai/brain";
 import { Character } from "./character/Character";
 import { useCompanion } from "./character/useCompanion";
+import { EXIT_MS } from "./character/states";
 import { ChatPanel, type VoiceInput } from "./chat/ChatPanel";
 import { useClickThrough } from "./desktop/useClickThrough";
 import { useCallState, useVoice, voice, voiceErrorText } from "./voice/voice";
@@ -146,7 +147,7 @@ function App() {
     const offs = [
       listen("char-exit", () => {
         const played = force("exit");
-        window.setTimeout(() => getCurrentWindow().hide(), played ? 1100 : 0);
+        window.setTimeout(() => getCurrentWindow().hide(), played ? EXIT_MS : 0);
       }),
       listen("char-enter", () => {
         force("enter");
@@ -224,7 +225,7 @@ function App() {
         break;
       case "hide": {
         const played = force("exit");
-        window.setTimeout(() => getCurrentWindow().hide(), played ? 1100 : 0);
+        window.setTimeout(() => getCurrentWindow().hide(), played ? EXIT_MS : 0);
         break;
       }
       case "quit":

@@ -22,6 +22,10 @@ export type CharState =
   | "enter"
   | "exit";
 
+/** Door scenes: open, walk through, close (must match App.css / door.css). */
+export const ENTER_MS = 2600;
+export const EXIT_MS = 2200;
+
 /**
  * How long (seconds) a state lasts before picking another one. Calm on
  * purpose: she settles into a pose for a while and only walks in short bursts.
@@ -40,7 +44,7 @@ export const DURATION: Record<CharState, [min: number, max: number]> = {
   grabbed: [Infinity, Infinity],
   fall: [Infinity, Infinity],
   jump: [Infinity, Infinity],
-  enter: [1.6, 1.6],
+  enter: [ENTER_MS / 1000, ENTER_MS / 1000],
   exit: [Infinity, Infinity],
 };
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CharMenu } from "./CharMenu";
+import { Door } from "./Door";
 import { sprites } from "./sprites";
 import type { CharState } from "./states";
 
@@ -126,7 +127,9 @@ export function Character(props: Props) {
         }
       }}
     >
-      <div className="flip" style={{ transform: `scaleX(${facing})` }}>
+      {(state === "enter" || state === "exit") && <Door kind={state} />}
+      {/* The door is on her left: she walks out facing right, back in facing left. */}
+      <div className="flip" style={{ transform: `scaleX(${state === "enter" ? 1 : state === "exit" ? -1 : facing})` }}>
         <div className="pose" style={{ width: pose.w, height: pose.h }}>
             {props.notes && <MusicNotes />}
             <img

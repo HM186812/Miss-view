@@ -50,8 +50,9 @@ export const sprites: Record<CharState, Pose[]> = {
   grabbed: [FLOAT],
   fall: [FLOAT],
   jump: [FLOAT],
-  enter: [pose("enter", 98, 238, { face: { x: 61, y: 40 } })],
-  exit: [pose("exit", 76, 200)],
+  // Walking through her door (character/Door.tsx draws the door itself).
+  enter: [pose("walk", 45, 200)],
+  exit: [pose("walk", 45, 200)],
 };
 
 /** Seat height of the perch pose, used to sink her window below the edge. */

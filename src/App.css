@@ -88,8 +88,12 @@ body,
 .state-grabbed .pose { transform-origin: 72% 12%; animation: dangle 1.4s ease-in-out infinite; }
 .state-fall .pose,
 .state-jump .pose { transform-origin: 50% 50%; animation: s-flail 0.35s ease-in-out infinite; }
-.state-enter .pose { animation: s-enter 1.6s ease-out both; }
-.state-exit .pose { animation: s-exit 1.1s ease-in both; }
+/* Door scenes (door: character/door.css). She walks out of the dark doorway
+   to her spot, or from her spot back into it. Exit is drawn facing left, so
+   inside the mirrored .flip the doorway is at +55px. */
+.state-enter .pose { animation: s-enter 2.6s ease-in-out both; }
+.state-exit .pose { animation: s-exit 2.2s ease-in-out both; }
+.char .flip { position: relative; z-index: 1; }
 
 @keyframes s-breathe { 50% { transform: scaleY(1.012); } }
 @keyframes s-talk { 50% { transform: translateY(-2px) scaleY(1.01); } }
@@ -108,13 +112,14 @@ body,
 @keyframes s-swing { 50% { transform: rotate(-2.5deg); } }
 @keyframes s-flail { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
 @keyframes s-enter {
-  0% { opacity: 0; transform: translateY(6px); }
-  30% { opacity: 1; transform: none; }
-  100% { opacity: 1; transform: none; }
+  0%, 30% { opacity: 0; transform: translateX(-55px) scale(0.92); filter: brightness(0.35); }
+  40% { opacity: 1; transform: translateX(-55px) scale(0.92); filter: brightness(0.35); }
+  66%, 100% { opacity: 1; transform: none; filter: none; }
 }
 @keyframes s-exit {
-  0%, 55% { opacity: 1; transform: none; }
-  100% { opacity: 0; transform: scale(0.97); }
+  0%, 26% { opacity: 1; transform: none; filter: none; }
+  58% { opacity: 1; transform: translateX(55px) scale(0.92); filter: brightness(0.35); }
+  66%, 100% { opacity: 0; transform: translateX(55px) scale(0.92); filter: brightness(0.35); }
 }
 
 @media (prefers-reduced-motion: reduce) {
