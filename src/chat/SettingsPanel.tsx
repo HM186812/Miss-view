@@ -32,16 +32,27 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [filter, setFilter] = useState("");
   const preset = presetOf(s.provider);
+
+  /** Fill the model list by itself when it can: local servers, or a stored key. */
+  function autoLoad(next: Settings, keyStored: boolean) {
+    if (next.base_url && (!presetOf(next.provider).needsKey || keyStored)) loadModels(next, true);
+  }
 
   useEffect(() => {
     brain.getSettings().then((v) => {
       if (v.settings) {
         setS(v.settings);
         setHasKey(v.has_key);
+        autoLoad(v.settings, v.has_key);
       } else if (initialProvider) {
-        setS(defaultSettings(initialProvider));
-        brain.hasKey(initialProvider).then(setHasKey);
+        const d = defaultSettings(initialProvider);
+        setS(d);
+        brain.hasKey(initialProvider).then((k) => {
+          setHasKey(k);
+          autoLoad(d, k);
+        });
       } else {
         setHasKey(v.has_key);
       }
@@ -49,26 +60,36 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   }, []);
 
   function pickProvider(id: string) {
-    setS({ ...defaultSettings(id), share_apps: s.share_apps });
+    const next = { ...defaultSettings(id), share_apps: s.share_apps };
+    setS(next);
     setKey("");
     setModels([]);
+    setFilter("");
     setStatus(null);
-    brain.hasKey(id).then(setHasKey);
+    brain.hasKey(id).then((k) => {
+      setHasKey(k);
+      autoLoad(next, k);
+    });
   }
 
-  async function loadModels() {
+  /** `quiet`: an automatic load that says nothing when it can't list models. */
+  async function loadModels(from: Settings = s, quiet = false) {
     setLoading(true);
-    setStatus(null);
+    if (!quiet) setStatus(null);
     try {
-      const list = await brain.listModels(s, key);
+      const list = await brain.listModels(from, key);
       setModels(list);
-      setStatus(list.length ? `ພົບ ${list.length} model` : "ບໍ່ພົບ model ເລີຍ");
+      setFilter("");
+      if (!quiet) setStatus(list.length ? `ພົບ ${list.length} model` : "ບໍ່ພົບ model ເລີຍ");
     } catch (err) {
-      setStatus(errorText(err));
+      setModels([]);
+      if (!quiet) setStatus(errorText(err));
     } finally {
       setLoading(false);
     }
   }
+
+  const shown = filter.trim() ? models.filter((m) => m.toLowerCase().includes(filter.trim().toLowerCase())) : models;
 
   async function test() {
     setTesting(true);
@@ -161,23 +182,42 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
 
       <label>
         Model
+        {models.length > 0 && (
+          <div className="row">
+            {models.length > 15 && (
+              <input
+                className="model-filter"
+                style={{ flex: "0 0 38%" }}
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder={`ຄົ້ນຫາໃນ ${models.length} model`}
+                spellCheck={false}
+                aria-label="ຄົ້ນຫາ model"
+              />
+            )}
+            {/* Every model, not only those matching the typed name (a datalist hides the rest). */}
+            <select value={shown.includes(s.model) ? s.model : ""} onChange={(e) => e.target.value && setS({ ...s, model: e.target.value })} aria-label="ເລືອກ model">
+              <option value="">{shown.includes(s.model) ? "" : `— ເລືອກ (${shown.length}) —`}</option>
+              {shown.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="row">
           <input
-            list="model-list"
             value={s.model}
             onChange={(e) => setS({ ...s, model: e.target.value })}
             placeholder={preset.modelHint}
             spellCheck={false}
+            aria-label="ຊື່ model (ພິມເອງໄດ້)"
           />
-          <button type="button" className="icon-btn" onClick={loadModels} disabled={loading} aria-label="Load models">
+          <button type="button" className="icon-btn" onClick={() => loadModels()} disabled={loading} aria-label="ໂຫຼດລາຍຊື່ model" title="ໂຫຼດລາຍຊື່ model">
             {loading ? "…" : "↻"}
           </button>
         </div>
-        <datalist id="model-list">
-          {models.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
       </label>
 
       <label className="check">
