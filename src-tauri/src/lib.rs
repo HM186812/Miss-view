@@ -97,6 +97,7 @@ pub fn run() {
             brain_cmd::last_reply,
             brain_cmd::reset_memory,
             brain_cmd::open_memories,
+            brain_cmd::open_personality,
             voice::voice_get,
             voice::voice_save,
             voice::voice_forget_eleven_key,

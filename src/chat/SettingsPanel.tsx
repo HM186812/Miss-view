@@ -178,9 +178,14 @@ export function SettingsPanel({ onSaved, onClose, compact }: Props) {
         {compact ? (
           <span />
         ) : (
-          <button type="button" className="text-btn" onClick={() => brain.openMemories()}>
-            ແກ້ memories.md
-          </button>
+          <span className="row">
+            <button type="button" className="text-btn" onClick={() => brain.openMemories()}>
+              ແກ້ memories.md
+            </button>
+            <button type="button" className="text-btn" onClick={() => brain.openPersonality()}>
+              ແກ້ບຸກຄະລິກ
+            </button>
+          </span>
         )}
         <span className="row">
           <button type="button" className="secondary" onClick={test} disabled={testing || !s.model.trim()}>

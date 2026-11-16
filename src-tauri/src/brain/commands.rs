@@ -110,7 +110,7 @@ pub async fn chat_send(
         turn.images = images.clone();
         messages.push(turn);
         let req = ChatRequest {
-            system_stable: prompt::STABLE.to_string(),
+            system_stable: prompt::stable(&super::personality::load(mem.dir())),
             system_memory: {
                 // Memories, summary, then the installed skills (all change rarely).
                 let mut m = prompt::memory_block(&mem.memories(), &mem.summary());
@@ -557,6 +557,17 @@ pub fn open_memories(app: AppHandle, state: State<'_, BrainState>) -> Result<(),
         let mem = state.mem();
         mem.ensure_memories_file().map_err(|e| e.to_string())?;
         mem.memories_path().to_string_lossy().into_owned()
+    };
+    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Open personality.md (who Miss Viwe is) in the user's default editor.
+#[tauri::command]
+pub fn open_personality(app: AppHandle, state: State<'_, BrainState>) -> Result<(), String> {
+    let path = {
+        let mem = state.mem();
+        super::personality::load(mem.dir()); // creates it if missing
+        super::personality::path(mem.dir()).to_string_lossy().into_owned()
     };
     app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
 }

@@ -7,6 +7,7 @@ pub mod errors;
 pub mod filter;
 pub mod memory;
 pub mod openai;
+pub mod personality;
 pub mod prompt;
 pub mod secrets;
 pub mod sse;

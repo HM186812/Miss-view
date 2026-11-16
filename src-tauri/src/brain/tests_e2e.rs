@@ -151,7 +151,7 @@ fn real_ollama() {
     };
     let p = OpenAiCompat { http, base_url: base, model: model.clone(), api_key: None };
     let req = ChatRequest {
-        system_stable: super::prompt::STABLE.into(),
+        system_stable: super::prompt::stable(super::personality::DEFAULT),
         system_memory: String::new(),
         messages: vec![Msg::new(Role::User, super::prompt::user_turn("ສະບາຍດີ! ເຕັ້ນໃຫ້ເບິ່ງແດ່", "Sunday 16 November, 21:00", &[]),)],
         max_tokens: 400,
@@ -181,7 +181,7 @@ fn real_ollama_tools() {
         .map(|t| t.spec())
         .collect();
     let mut req = ChatRequest {
-        system_stable: super::prompt::STABLE.into(),
+        system_stable: super::prompt::stable(super::personality::DEFAULT),
         system_memory: String::new(),
         messages: vec![Msg::new(Role::User, super::prompt::user_turn("ເປີດ YouTube ໃຫ້ແດ່", "Sunday 16 November, 21:00", &[]))],
         max_tokens: 1500,

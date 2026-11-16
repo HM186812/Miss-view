@@ -90,6 +90,7 @@ export const brain = {
   lastReply: () => invoke<string | null>("last_reply"),
   resetMemory: () => invoke<void>("reset_memory"),
   openMemories: () => invoke<void>("open_memories"),
+  openPersonality: () => invoke<void>("open_personality"),
 };
 
 /** e.g. "Sunday 16 November, 22:10" in the user's own time zone. */

@@ -207,6 +207,11 @@ impl Memory {
         &self.memories_path
     }
 
+    /// The app's data folder (memories.md, personality.md live here).
+    pub fn dir(&self) -> &Path {
+        self.memories_path.parent().unwrap_or(Path::new("."))
+    }
+
     /// Create memories.md from the template if it doesn't exist.
     pub fn ensure_memories_file(&self) -> std::io::Result<()> {
         if !self.memories_path.exists() {
@@ -226,9 +231,85 @@ impl Memory {
     }
 }
 
+/// Longest single memory line.
+pub const FACT_MAX: usize = 300;
+
+/// Add one fact to memories.md as a "- " line (the remember tool).
+pub fn remember(path: &Path, fact: &str) -> Result<String, String> {
+    let fact = fact.split_whitespace().collect::<Vec<_>>().join(" ");
+    let fact = fact.trim_start_matches(['-', '*', ' ']).trim();
+    if fact.is_empty() {
+        return Err("nothing to remember".into());
+    }
+    if fact.chars().count() > FACT_MAX {
+        return Err(format!("too long: keep a memory under {FACT_MAX} characters"));
+    }
+    let mut text = std::fs::read_to_string(path).unwrap_or_else(|_| MEMORIES_TEMPLATE.to_string());
+    if text.lines().any(|l| l.trim_start_matches(['-', '*', ' ']).trim().eq_ignore_ascii_case(fact)) {
+        return Ok(format!("already remembered: {fact}"));
+    }
+    // Drop the template's empty "- " placeholder line.
+    let lines: Vec<&str> = text.lines().filter(|l| l.trim() != "-").collect();
+    text = lines.join("\n");
+    text = format!("{}\n- {fact}\n", text.trim_end());
+    std::fs::write(path, text).map_err(|e| format!("could not save the memory: {e}"))?;
+    Ok(format!("remembered: {fact}"))
+}
+
+/// Remove the memory lines containing `text` (the forget tool).
+pub fn forget(path: &Path, text: &str) -> Result<String, String> {
+    let needle = text.trim().to_lowercase();
+    if needle.chars().count() < 2 {
+        return Err("say which memory to forget".into());
+    }
+    let old = std::fs::read_to_string(path).unwrap_or_default();
+    let mut gone = Vec::new();
+    let kept: Vec<&str> = old
+        .lines()
+        .filter(|l| {
+            let is_fact = l.trim_start().starts_with('-') || l.trim_start().starts_with('*');
+            let hit = is_fact && l.to_lowercase().contains(&needle);
+            if hit {
+                gone.push(l.trim().to_string());
+            }
+            !hit
+        })
+        .collect();
+    if gone.is_empty() {
+        return Err(format!("no memory mentions \"{}\"", text.trim()));
+    }
+    std::fs::write(path, format!("{}\n", kept.join("\n").trim_end())).map_err(|e| format!("could not update memories: {e}"))?;
+    Ok(format!("forgot {} line(s): {}", gone.len(), gone.join(" | ")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remember_and_forget_lines() {
+        let d = std::env::temp_dir().join(format!("viwe-remember-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("memories.md");
+        std::fs::write(&p, MEMORIES_TEMPLATE).unwrap();
+
+        assert_eq!(remember(&p, "  - ຊື່ ສົມພອນ\n").unwrap(), "remembered: ຊື່ ສົມພອນ");
+        remember(&p, "Drives a Toyota Vios 2012").unwrap();
+        assert!(remember(&p, "drives a toyota vios 2012").unwrap().starts_with("already"));
+        assert!(remember(&p, " ").is_err());
+        assert!(remember(&p, &"x".repeat(FACT_MAX + 1)).is_err());
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.ends_with("\n- ຊື່ ສົມພອນ\n- Drives a Toyota Vios 2012\n"), "{text}");
+        assert!(!text.lines().any(|l| l.trim() == "-"), "template placeholder removed");
+
+        assert!(forget(&p, "vios").unwrap().contains("Toyota Vios"));
+        assert!(forget(&p, "vios").is_err());
+        assert!(forget(&p, "Memories").is_err(), "headings are not memories");
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("ສົມພອນ") && !text.contains("Vios"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn mem() -> Memory {
         Memory::in_memory(&std::env::temp_dir())

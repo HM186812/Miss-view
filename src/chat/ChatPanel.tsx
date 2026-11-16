@@ -183,6 +183,9 @@ export function ChatPanel(props: Props) {
       case "/memories":
         brain.openMemories().catch((err) => setNotice(String(err)));
         return;
+      case "/personality":
+        brain.openPersonality().catch((err) => setNotice(String(err)));
+        return;
       case "/reset":
         await brain.resetMemory();
         setLastReply(null);
