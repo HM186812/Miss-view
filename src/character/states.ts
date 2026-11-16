@@ -46,6 +46,8 @@ export const DURATION: Record<CharState, [min: number, max: number]> = {
 
 export function durationOf(state: CharState): number {
   const [min, max] = DURATION[state];
+  // Fixed lengths (incl. Infinity: Infinity - Infinity would be NaN).
+  if (min === max) return min * 1000;
   return (min + Math.random() * (max - min)) * 1000;
 }
 
