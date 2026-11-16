@@ -93,7 +93,9 @@ body,
    inside the mirrored .flip the doorway is at +55px. */
 .state-enter .pose { animation: s-enter 2.6s ease-in-out both; }
 .state-exit .pose { animation: s-exit 2.2s ease-in-out both; }
-.char .flip { position: relative; z-index: 1; }
+/* No z-index here: a raised .flip covered the side buttons (it is 140 px
+   wide). DOM order already puts her in front of the door. */
+.char .flip { position: relative; }
 
 @keyframes s-breathe { 50% { transform: scaleY(1.012); } }
 @keyframes s-talk { 50% { transform: translateY(-2px) scaleY(1.01); } }

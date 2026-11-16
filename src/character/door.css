@@ -9,7 +9,7 @@
   height: 230px;
   perspective: 320px;
   pointer-events: none;
-  z-index: 0;
+  z-index: auto;
 }
 .door-hole {
   position: absolute;
