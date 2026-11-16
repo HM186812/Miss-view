@@ -10,15 +10,18 @@
 
 pub mod catalog;
 pub mod exec;
+mod files;
+mod input;
 mod focus;
 mod notes;
 mod screen_text;
 
 use crate::brain::{ToolCall, ToolResult, ToolSpec};
 use catalog::Level;
+pub use catalog::describe;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -80,7 +83,9 @@ impl ToolSettings {
 pub struct ToolState {
     log_path: PathBuf,
     settings: Mutex<ToolSettings>,
-    pending: Mutex<HashMap<u64, oneshot::Sender<bool>>>,
+    pending: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    /// Read-only tools the user allowed until the app closes (catalog::SESSION_OK).
+    session: Mutex<HashSet<&'static str>>,
     /// The window the user was working in before Miss Viwe took focus.
     work_window: Mutex<Option<isize>>,
     next_id: AtomicU64,
@@ -95,6 +100,7 @@ impl ToolState {
             log_path,
             settings: Mutex::new(settings),
             pending: Mutex::new(HashMap::new()),
+            session: Mutex::new(HashSet::new()),
             work_window: Mutex::new(None),
             next_id: AtomicU64::new(1),
             cancel: AtomicBool::new(false),
@@ -115,7 +121,7 @@ impl ToolState {
 
     fn deny_all_pending(&self) {
         for (_, tx) in self.pending.lock().unwrap().drain() {
-            let _ = tx.send(false);
+            let _ = tx.send(Answer::Deny);
         }
     }
 
@@ -151,6 +157,8 @@ pub fn stop(app: &AppHandle) {
     let t = app.state::<ToolState>();
     t.cancel.store(true, Ordering::SeqCst);
     t.deny_all_pending();
+    // The stop key also takes back "allow until the app closes".
+    t.session.lock().unwrap().clear();
     if let Some(v) = app.try_state::<crate::voice::VoiceState>() {
         crate::voice::stop_speaking(&v);
         // Hang up a call too.
@@ -201,6 +209,17 @@ struct AskDto {
     /// What exactly will happen, in words.
     summary: String,
     args: Value,
+    /// Offer "allow until the app closes" (read-only tools only).
+    session_ok: bool,
+}
+
+/// The user's answer to an Allow / Deny card.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Answer {
+    Deny,
+    Allow,
+    /// Allow this tool until the app closes (read-only tools only).
+    AllowSession,
 }
 
 #[derive(Serialize, Clone)]
@@ -212,35 +231,6 @@ struct StepDto {
     /// "asking" | "running" | "done" | "denied" | "error"
     status: &'static str,
     detail: String,
-}
-
-/// One line describing a call, for the step list and the Allow/Deny card.
-pub fn describe(name: &str, input: &Value) -> String {
-    let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let label = catalog::find(name).map_or(name, |t| t.label);
-    let detail = match name {
-        "open_website" => s("url"),
-        "open_app" => s("name"),
-        "media_control" | "volume" | "power" => {
-            let steps = input.get("steps").and_then(Value::as_f64).map(|n| format!(" ×{n}")).unwrap_or_default();
-            format!("{}{steps}", s("action"))
-        }
-        "click" => format!(
-            "({}, {}){}",
-            input.get("x").and_then(Value::as_f64).unwrap_or(0.0).round(),
-            input.get("y").and_then(Value::as_f64).unwrap_or(0.0).round(),
-            if input.get("double").and_then(Value::as_bool) == Some(true) { " ×2" } else { "" }
-        ),
-        "type_text" => format!("“{}”", exec::truncate(&s("text"), 60)),
-        "press_keys" => s("keys"),
-        "run_terminal" => exec::truncate(&s("command"), 120),
-        "delete_file" => s("path"),
-        "read_window" => s("window"),
-        "save_note" => s("title"),
-        "read_note" => s("name"),
-        _ => String::new(),
-    };
-    if detail.is_empty() { label.to_string() } else { format!("{label}: {detail}") }
 }
 
 fn unix_now() -> u64 {
@@ -287,9 +277,17 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
         *t.work_window.lock().unwrap() = Some(w);
     }
 
-    let decision = if mode == Mode::Ask {
+    let session_ok = catalog::SESSION_OK.contains(&tool.name);
+    let allowed_for_session = session_ok && t.session.lock().unwrap().contains(tool.name);
+    let decision = if mode == Mode::Ask && allowed_for_session {
+        "session"
+    } else if mode == Mode::Ask {
         emit_step(&summary, "asking", "");
-        if !ask(app, tool, &summary, &input).await {
+        let answer = ask(app, tool, &summary, &input, session_ok).await;
+        if answer == Answer::AllowSession && session_ok {
+            t.session.lock().unwrap().insert(tool.name);
+        }
+        if answer == Answer::Deny {
             let why = if t.cancelled() { "stopped" } else { "denied" };
             t.log(json!({ "time": unix_now(), "local_time": local_time, "tool": tool.name, "level": tool.level, "args": input, "decision": why }));
             emit_step(&summary, "denied", "");
@@ -313,7 +311,7 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
         }
     }
     emit_step(&summary, "running", "");
-    let looking = matches!(tool.name, "screenshot" | "read_window" | "list_windows");
+    let looking = matches!(tool.name, "screenshot" | "read_window" | "list_windows" | "read_file" | "list_folder");
     if looking {
         let _ = app.emit("tool-looking", true);
     }
@@ -351,19 +349,22 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
 }
 
 /// Show Allow / Deny and wait. Deny on timeout or stop.
-async fn ask(app: &AppHandle, tool: &catalog::Tool, summary: &str, input: &Value) -> bool {
+async fn ask(app: &AppHandle, tool: &catalog::Tool, summary: &str, input: &Value, session_ok: bool) -> Answer {
     let t = app.state::<ToolState>();
     let id = t.next_id.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = oneshot::channel();
     t.pending.lock().unwrap().insert(id, tx);
     let _ = app.emit(
         "tool-ask",
-        AskDto { id, tool: tool.name.into(), label: tool.label.into(), level: tool.level, summary: summary.into(), args: input.clone() },
+        AskDto { id, tool: tool.name.into(), label: tool.label.into(), level: tool.level, summary: summary.into(), args: input.clone(), session_ok },
     );
-    let allowed = matches!(tokio::time::timeout(ASK_TIMEOUT, rx).await, Ok(Ok(true)));
+    let answer = match tokio::time::timeout(ASK_TIMEOUT, rx).await {
+        Ok(Ok(a)) => a,
+        _ => Answer::Deny,
+    };
     t.pending.lock().unwrap().remove(&id);
     let _ = app.emit("tool-ask-done", id);
-    allowed && !t.cancelled()
+    if t.cancelled() { Answer::Deny } else { answer }
 }
 
 // ------------------------------------------------------------------ commands
@@ -413,9 +414,13 @@ pub fn tools_save(app: AppHandle, state: State<'_, ToolState>, modes: BTreeMap<S
 }
 
 #[tauri::command]
-pub fn tool_answer(state: State<'_, ToolState>, id: u64, allow: bool) {
+pub fn tool_answer(state: State<'_, ToolState>, id: u64, allow: bool, session: Option<bool>) {
     if let Some(tx) = state.pending.lock().unwrap().remove(&id) {
-        let _ = tx.send(allow);
+        let _ = tx.send(match (allow, session.unwrap_or(false)) {
+            (false, _) => Answer::Deny,
+            (true, false) => Answer::Allow,
+            (true, true) => Answer::AllowSession,
+        });
     }
 }
 
@@ -465,6 +470,30 @@ mod tests {
         assert_eq!(s.mode(term), Mode::Ask);
         assert_eq!(s.mode(catalog::find("open_website").unwrap()), Mode::Auto);
         assert_eq!(s.mode(catalog::find("screenshot").unwrap()), Mode::Ask);
+    }
+
+    #[test]
+    fn only_read_only_ask_tools_can_be_allowed_for_the_session() {
+        for name in catalog::SESSION_OK {
+            let tool = catalog::find(name).unwrap_or_else(|| panic!("{name} is not a tool"));
+            assert_eq!(tool.level, Level::Ask, "{name}");
+        }
+        for never in ["write_file", "install_skill", "forget", "save_note", "click", "type_text", "press_keys", "screenshot", "run_terminal", "delete_file", "power"] {
+            assert!(!catalog::SESSION_OK.contains(&never), "{never} changes things or shows the whole screen");
+        }
+    }
+
+    #[test]
+    fn new_tools_have_the_agreed_levels() {
+        let level = |n| catalog::find(n).unwrap().level;
+        for n in ["list_notes", "read_note", "search_notes", "remember"] {
+            assert_eq!(level(n), Level::Safe, "{n}");
+        }
+        for n in ["read_file", "list_folder", "write_file", "install_skill", "forget", "save_note", "read_window", "list_windows"] {
+            assert_eq!(level(n), Level::Ask, "{n}");
+        }
+        let d = describe("write_file", &json!({ "path": "~\\a.py", "overwrite": true }));
+        assert!(d.contains("⚠"), "{d}");
     }
 
     #[test]

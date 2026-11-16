@@ -1,7 +1,9 @@
 //! Skills: folders the user installs, each with a SKILL.md whose front matter
 //! names and describes it. Viwe sees the list (name + description) and reads a
 //! skill's full instructions with the `read_skill` tool only when it fits the
-//! request. She never installs skills herself: only the user does, here.
+//! request. The user installs skills here; Viwe can also write one when the
+//! user asks (the `install_skill` tool, which asks every time and never
+//! replaces an existing skill unless told to).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -179,6 +181,33 @@ pub fn install_from(app: &AppHandle, src: &Path) -> Result<String, String> {
     Ok(id)
 }
 
+/// A skill Viwe wrote: SKILL.md with front matter, in its own folder.
+pub fn write_skill(root: &Path, name: &str, description: &str, instructions: &str, replace: bool) -> Result<String, String> {
+    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").replace("---", "—");
+    let (name, description) = (one_line(name), one_line(description));
+    if name.is_empty() || description.is_empty() || instructions.trim().is_empty() {
+        return Err("a skill needs a name, a description and instructions".into());
+    }
+    if instructions.chars().count() > MAX_SKILL_CHARS {
+        return Err(format!("instructions too long (max {MAX_SKILL_CHARS} characters)"));
+    }
+    let id = slug(&name);
+    let dest = root.join(&id);
+    if dest.exists() && !replace {
+        return Err(format!("a skill \"{id}\" already exists. Only if the user wants it replaced, call again with replace true"));
+    }
+    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    let text = format!("---\nname: {name}\ndescription: {description}\n---\n\n{}\n", instructions.trim());
+    std::fs::write(dest.join("SKILL.md"), text).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
+pub fn install_text(app: &AppHandle, name: &str, description: &str, instructions: &str, replace: bool) -> Result<String, String> {
+    let root = dir(app).ok_or("no skills folder")?;
+    let id = write_skill(&root, name, description, instructions, replace)?;
+    Ok(format!("installed the skill \"{id}\"; it is now in <skills> and can be read with read_skill"))
+}
+
 // ------------------------------------------------------------------ commands
 
 #[tauri::command]
@@ -233,6 +262,21 @@ pub fn skills_open_folder(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn written_skills_round_trip_and_are_not_replaced_by_accident() {
+        let root = std::env::temp_dir().join(format!("viwe-skills-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let id = write_skill(&root, "Car Repair Log", "Log a repair\n---evil: yes", "1. Ask for the car.\n2. Save to cars.", false).unwrap();
+        assert_eq!(id, "car-repair-log");
+        let text = std::fs::read_to_string(root.join(&id).join("SKILL.md")).unwrap();
+        assert_eq!(front_matter(&text), (Some("Car Repair Log".into()), Some("Log a repair —evil: yes".into())));
+        assert!(text.ends_with("1. Ask for the car.\n2. Save to cars.\n"));
+        assert!(write_skill(&root, "car repair log", "d", "i", false).unwrap_err().contains("already exists"));
+        assert!(write_skill(&root, "car repair log", "d", "new", true).is_ok());
+        assert!(write_skill(&root, "", "d", "i", false).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn reads_front_matter() {

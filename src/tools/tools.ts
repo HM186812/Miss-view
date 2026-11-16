@@ -21,6 +21,8 @@ export interface Ask {
   level: Level;
   summary: string;
   args: Record<string, unknown>;
+  /** Read-only tool: may be allowed until the app closes. */
+  session_ok: boolean;
 }
 
 export interface Step {
@@ -38,7 +40,7 @@ export interface LogEntry {
   tool: string;
   level?: Level;
   args?: Record<string, unknown>;
-  decision: "auto" | "allowed" | "denied" | "stopped" | "disabled" | "invalid";
+  decision: "auto" | "allowed" | "session" | "denied" | "stopped" | "disabled" | "invalid";
   ok?: boolean;
   result?: string;
   error?: string;
@@ -47,7 +49,7 @@ export interface LogEntry {
 export const tools = {
   list: () => invoke<ToolView[]>("tools_get"),
   save: (modes: Record<string, Mode>) => invoke<void>("tools_save", { modes }),
-  answer: (id: number, allow: boolean) => invoke<void>("tool_answer", { id, allow }),
+  answer: (id: number, allow: boolean, session = false) => invoke<void>("tool_answer", { id, allow, session }),
   stop: () => invoke<void>("tools_stop"),
   recentLog: (limit = 30) => invoke<LogEntry[]>("tool_log_recent", { limit }),
   openLog: () => invoke<void>("open_tool_log"),

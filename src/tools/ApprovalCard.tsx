@@ -21,6 +21,16 @@ export function ApprovalCard({ ask }: { ask: Ask }) {
         <button ref={denyRef} type="button" className="text-btn" onClick={() => tools.answer(ask.id, false)}>
           ບໍ່ອະນຸຍາດ
         </button>
+        {ask.session_ok && (
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => tools.answer(ask.id, true, true)}
+            title="ອ່ານໄດ້ໂດຍບໍ່ຖາມອີກ ຈົນກວ່າຈະປິດແອັບ ຫຼື ກົດ Ctrl+Alt+P"
+          >
+            ອະນຸຍາດຈົນປິດແອັບ
+          </button>
+        )}
         <button type="button" className="primary" onClick={() => tools.answer(ask.id, true)}>
           ອະນຸຍາດ
         </button>

@@ -3,7 +3,8 @@
 
 use crate::brain::ImageData;
 use base64::Engine;
-use enigo::{Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+use super::input::{chord, enigo, parse_keys, tap};
+use enigo::{Button, Coordinate, Direction, Key, Keyboard, Mouse};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -82,11 +83,30 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
         "list_windows" => super::screen_text::list_windows().map(|t| Output { text: t, image: None }),
         "read_window" => super::screen_text::read_window(s(input, "window")).map(|t| Output { text: t, image: None }),
         "save_note" => {
-            let path = super::notes::save(&super::notes::dir(ctx.app)?, s(input, "title"), s(input, "content"), ctx.local_time)?;
+            let path = super::notes::save(&super::notes::root(ctx.app)?, s(input, "section"), s(input, "title"), s(input, "content"), ctx.local_time)?;
             text(format!("Saved to {}", path.display()))
         }
-        "list_notes" => text(super::notes::list(&super::notes::dir(ctx.app)?, std::time::SystemTime::now())),
-        "read_note" => super::notes::read(&super::notes::dir(ctx.app)?, s(input, "name")).map(|t| Output { text: t, image: None }),
+        "list_notes" => text(super::notes::list(&super::notes::root(ctx.app)?, s(input, "section"), std::time::SystemTime::now())?),
+        "read_note" => text(super::notes::read(&super::notes::root(ctx.app)?, s(input, "name"))?),
+        "search_notes" => text(super::notes::search(&super::notes::root(ctx.app)?, s(input, "query"), s(input, "section"))?),
+        "remember" => text(crate::brain::memory::remember(&data_dir(ctx.app)?.join("memories.md"), s(input, "fact"))?),
+        "forget" => text(crate::brain::memory::forget(&data_dir(ctx.app)?.join("memories.md"), s(input, "text"))?),
+        "read_file" => {
+            let start = input.get("start_line").and_then(Value::as_u64).unwrap_or(1) as usize;
+            text(super::files::read_file(&user_path(ctx.app, s(input, "path"))?, start)?)
+        }
+        "list_folder" => text(super::files::list_folder(&user_path(ctx.app, s(input, "path"))?)?),
+        "write_file" => {
+            let overwrite = input.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
+            text(super::files::write_file(&user_path(ctx.app, s(input, "path"))?, s(input, "content"), overwrite, &data_dir(ctx.app)?)?)
+        }
+        "install_skill" => text(crate::skills::install_text(
+            ctx.app,
+            s(input, "name"),
+            s(input, "description"),
+            s(input, "instructions"),
+            input.get("replace").and_then(Value::as_bool).unwrap_or(false),
+        )?),
         "screenshot" => screenshot(ctx.last_shot),
         "click" => click(input, ctx.last_shot),
         "type_text" => {
@@ -107,6 +127,17 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
         "delete_file" => delete_file(s(input, "path")),
         other => Err(format!("unknown tool {other}")),
     }
+}
+
+fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+fn user_path(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let home = app.path().home_dir().map_err(|e| e.to_string())?;
+    super::files::resolve(path, &home)
 }
 
 // ------------------------------------------------------------------ web & apps
@@ -242,78 +273,6 @@ fn click(input: &Value, last: &Mutex<Option<Shot>>) -> Result<Output, String> {
         std::thread::sleep(Duration::from_millis(40));
     }
     text(format!("clicked at ({}, {}) in the screenshot", x.round(), y.round()))
-}
-
-// ------------------------------------------------------------------ keyboard
-
-fn enigo() -> Result<Enigo, String> {
-    Enigo::new(&Settings::default()).map_err(|e| format!("can't control the keyboard/mouse: {e}"))
-}
-
-fn tap(keys: &[Key], times: usize) -> Result<(), String> {
-    let mut e = enigo()?;
-    for _ in 0..times {
-        for k in keys {
-            e.key(*k, Direction::Click).map_err(|e| e.to_string())?;
-        }
-        std::thread::sleep(Duration::from_millis(15));
-    }
-    Ok(())
-}
-
-/// Hold modifiers, tap the last key, release in reverse.
-fn chord(keys: &[Key]) -> Result<(), String> {
-    let mut e = enigo()?;
-    let (last, mods) = keys.split_last().ok_or("no keys")?;
-    for m in mods {
-        e.key(*m, Direction::Press).map_err(|e| e.to_string())?;
-    }
-    let r = e.key(*last, Direction::Click).map_err(|e| e.to_string());
-    for m in mods.iter().rev() {
-        let _ = e.key(*m, Direction::Release);
-    }
-    r
-}
-
-pub fn parse_keys(spec: &str) -> Result<Vec<Key>, String> {
-    let keys: Result<Vec<Key>, String> = spec
-        .split('+')
-        .map(|k| k.trim().to_lowercase())
-        .filter(|k| !k.is_empty())
-        .map(|k| {
-            Ok(match k.as_str() {
-                "ctrl" | "control" => Key::Control,
-                "shift" => Key::Shift,
-                "alt" => Key::Alt,
-                "win" | "windows" | "meta" | "super" | "cmd" => Key::Meta,
-                "enter" | "return" => Key::Return,
-                "tab" => Key::Tab,
-                "esc" | "escape" => Key::Escape,
-                "space" => Key::Space,
-                "backspace" => Key::Backspace,
-                "delete" | "del" => Key::Delete,
-                "home" => Key::Home,
-                "end" => Key::End,
-                "pageup" => Key::PageUp,
-                "pagedown" => Key::PageDown,
-                "up" => Key::UpArrow,
-                "down" => Key::DownArrow,
-                "left" => Key::LeftArrow,
-                "right" => Key::RightArrow,
-                f if f.len() <= 3 && f.starts_with('f') && f[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) => {
-                    [Key::F1, Key::F2, Key::F3, Key::F4, Key::F5, Key::F6, Key::F7, Key::F8, Key::F9, Key::F10, Key::F11, Key::F12]
-                        [f[1..].parse::<usize>().unwrap() - 1]
-                }
-                c if c.chars().count() == 1 => Key::Unicode(c.chars().next().unwrap()),
-                other => return Err(format!("unknown key \"{other}\"")),
-            })
-        })
-        .collect();
-    let keys = keys?;
-    if keys.is_empty() || keys.len() > 4 {
-        return Err("give 1 to 4 keys, like \"ctrl+l\"".into());
-    }
-    Ok(keys)
 }
 
 // ------------------------------------------------------------------ dangerous

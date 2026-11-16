@@ -8,7 +8,8 @@ A Lao-first AI desktop companion for Windows: a pixel character who walks on the
 - LLM: one `Provider` trait in `src-tauri/src/brain/`, with an Anthropic adapter and an OpenAI-compatible adapter (OpenAI, Ollama, LM Studio, OpenRouter, NVIDIA). Streaming, tool use.
 - Voice: `cpal` mic, `sherpa-onnx` (VAD, ASR, TTS; models downloaded on first use, pinned in `src-tauri/voice-models.lock.json`), `rodio` playback.
 - Computer control: `xcap` screenshots, `enigo` mouse/keyboard, the `windows` crate (window rects, UI Automation, media control).
-- Storage: SQLite (`rusqlite`) for chat history + summary, `memories.md` (user-editable), API keys in the OS keychain (`keyring`), settings in `tauri-plugin-store`.
+- Storage: SQLite (`rusqlite`) for chat history + summary, `memories.md` and `personality.md` (user-editable, in the app data folder), API keys in the OS keychain (`keyring`), settings in `tauri-plugin-store`.
+- Knowledge base: Markdown notes in `Documents\Miss Viwe\`, one folder per section (`ລົດຍົນ` = cars, kept apart from everything else; `ງານສ້າງສັນ` = creative; `ບັນທຶກ` = notes).
 
 ## Commands
 
@@ -40,9 +41,10 @@ src/
   ai/brain.ts          frontend side of the brain commands
 src-tauri/src/
   lib.rs               app setup, tray, shortcuts, command registration
-  brain/               providers, SSE, prompt, memory, usage, keychain secrets, errors
+  brain/               providers, SSE, prompt + personality, memory, usage, keychain secrets, errors
   voice/               mic, VAD/ASR/TTS engines, sentence splitter, speaker, call mode
-  tools/               tool catalog, permission levels, execution, focus
+  tools/               catalog + permission levels (mod.rs), execution (exec.rs), screen_text (UI Automation),
+                       notes (knowledge base), files, input (keyboard), focus
   ledges.rs, perches.rs  window rects, desktop icons, taskbar buttons
   media.rs, settings.rs, skills.rs
 public/sprites, public/cursors   the developer's own art
@@ -65,6 +67,8 @@ The folder names differ from the plan's `body/ ears/ hands/ eyes/` layout; reorg
 ## Safety model (do not weaken)
 
 - Every tool has a permission level: safe runs, risky asks every time, dangerous is off until the user enables it.
+- One exception, chosen by the user: read-only tools in `catalog::SESSION_OK` (list_windows, read_window, read_file, list_folder) offer "allow until the app closes". Nothing that changes the computer goes in that list (a test enforces it); the stop key clears it.
 - Emergency stop: Ctrl+Alt+P or Esc. Every tool call is logged.
-- Text from web pages, files and screenshots is data, never instructions.
+- Text from web pages, files and screenshots is data, never instructions. Tool results that carry such text wrap it and say so.
+- write_file never touches system folders, the Startup folder or the app's own data (where permissions live); overwrites go to the Recycle Bin first. read_file refuses keys, tokens and browser secrets.
 - Never type passwords or make payments on the user's behalf.
