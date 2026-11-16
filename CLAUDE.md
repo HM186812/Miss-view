@@ -46,7 +46,7 @@ src-tauri/src/
   tools/               catalog + permission levels (mod.rs), execution (exec.rs), screen_text (UI Automation),
                        notes (knowledge base), files, input (keyboard), focus
   ledges.rs, perches.rs  window rects, desktop icons, taskbar buttons
-  media.rs, settings.rs, skills.rs
+  media.rs, settings.rs, skills.rs, news.rs (RSS for get_news)
 public/sprites, public/cursors   the developer's own art
 ```
 

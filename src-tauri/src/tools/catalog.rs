@@ -65,6 +65,29 @@ pub const TOOLS: &[Tool] = &[
         schema: || obj(json!({ "url": { "type": "string", "description": "Full URL, e.g. https://www.youtube.com" } }), &["url"]),
     },
     Tool {
+        name: "search_youtube",
+        level: Level::Safe,
+        label: "ຫາໃນ YouTube",
+        description: "Search YouTube in the user's browser, e.g. for a song or a how-to video.",
+        schema: || obj(json!({ "query": { "type": "string", "description": "What to search for, e.g. 'ເພງລາວ ມ່ວນໆ' or 'how to change Vios brake pads'" } }), &["query"]),
+    },
+    Tool {
+        name: "get_news",
+        level: Level::Safe,
+        label: "ອ່ານຂ່າວ",
+        description: "Get the latest headlines from the user's news feeds (with source and link), to summarize the news.",
+        schema: || {
+            obj(
+                json!({
+                    "topic": { "type": "string", "enum": ["lao", "world", "cars", "tech", "other"], "description": "Only this topic; leave out for all" },
+                    "query": { "type": "string", "description": "Only headlines containing these words" },
+                    "max": { "type": "integer", "minimum": 1, "maximum": 25, "description": "How many headlines; default 12" }
+                }),
+                &[],
+            )
+        },
+    },
+    Tool {
         name: "media_control",
         level: Level::Safe,
         label: "ຫຼິ້ນ/ຢຸດເພງ",
@@ -372,6 +395,8 @@ pub fn describe(name: &str, input: &Value) -> String {
     let label = find(name).map_or(name, |t| t.label);
     let detail = match name {
         "open_website" => s("url"),
+        "search_youtube" => s("query"),
+        "get_news" => [s("topic"), s("query")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "),
         "open_app" => s("name"),
         "media_control" | "volume" | "power" => {
             let steps = input.get("steps").and_then(Value::as_f64).map(|n| format!(" ×{n}")).unwrap_or_default();

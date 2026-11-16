@@ -7,6 +7,7 @@ import { CharacterPanel } from "./CharacterPanel";
 import { GeneralPanel } from "./GeneralPanel";
 import { UsagePanel } from "./UsagePanel";
 import { SkillsPanel } from "./SkillsPanel";
+import { NewsPanel } from "./NewsPanel";
 import { Onboarding } from "./Onboarding";
 import { appSettings, type Section } from "./api";
 import { Icon, type IconName } from "./noir";
@@ -24,6 +25,7 @@ const NAV: { id: Exclude<Section, "onboarding">; label: string; icon: IconName }
   { id: "character", label: "ຕົວລະຄອນ", icon: "person" },
   { id: "tools", label: "ສິດ", icon: "shield" },
   { id: "skills", label: "Skills", icon: "book" },
+  { id: "news", label: "ຂ່າວ", icon: "news" },
   { id: "usage", label: "ການໃຊ້ງານ", icon: "gauge" },
   { id: "general", label: "ທົ່ວໄປ", icon: "sliders" },
 ];
@@ -89,6 +91,7 @@ export function SettingsApp() {
         {section === "tools" && <ToolsPanel />}
         {section === "usage" && <UsagePanel />}
         {section === "skills" && <SkillsPanel />}
+        {section === "news" && <NewsPanel />}
         {section === "general" && <GeneralPanel onRestartOnboarding={() => setSection("onboarding")} />}
         {savedNote && (
           <div className="toast" role="status">

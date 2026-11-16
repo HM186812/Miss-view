@@ -136,6 +136,8 @@ Miss_Viwe/
 
 ✅ ສັ່ງ "ເປີດ YouTube", "ຫາເພງ ... ໃນ YouTube", "ສະຫຼຸບຂ່າວມື້ນີ້", "ຕອນນີ້ຈັກໂມງ" ໄດ້. Tool ລະດັບ "ຖາມກ່ອນ" ສະແດງ Allow/Deny ທຸກຄັ້ງ. Unit test ຂອງລະບົບສິດຜ່ານ (ລວມທັງກໍລະນີ tool ທີ່ປິດໄວ້ ຖືກປະຕິເສດ).
 
+**ສະຖານະ (16/11/2026):** code ຄົບແລ້ວ: 27 tool (ລວມ `search_youtube`, `get_news` ຈາກ RSS ທີ່ແກ້ໄດ້ໃນ ຕັ້ງຄ່າ → ຂ່າວ), ອະນຸຍາດຈົນປິດແອັບສຳລັບ tool ອ່ານ, ປຸ່ມຢຸດ, log, ກັນ prompt injection, unit test ຂອງລະບົບສິດ. ເຫຼືອ: ລອງ 4 ຄຳສັ່ງ ✅ ໃນແອັບແທ້ ກັບ model ທີ່ມີ tool.
+
 ## Phase 4: ຕາ (ຄວບຄຸມໜ້າຈໍ / computer use)
 
 - Tool `computer` ດຽວ ມີ action: `screenshot`, `click(x,y)`, `double_click`, `type(text)`, `key(combo)`, `scroll(dx,dy)`.

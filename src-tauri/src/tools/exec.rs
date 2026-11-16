@@ -60,6 +60,15 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
     match name {
         "get_time" => text(format!("Local time: {}", ctx.local_time)),
         "open_website" => open_website(ctx.app, s(input, "url")),
+        "search_youtube" => {
+            let url = youtube_search_url(s(input, "query"))?;
+            ctx.app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())?;
+            text(format!("opened YouTube search: {url}"))
+        }
+        "get_news" => {
+            let max = input.get("max").and_then(Value::as_u64).map(|n| n as usize);
+            text(crate::news::get_news(ctx.app, s(input, "topic"), s(input, "query"), max)?)
+        }
         "media_control" => {
             let key = match s(input, "action") {
                 "next" => Key::MediaNextTrack,
@@ -152,6 +161,17 @@ pub fn normalize_url(url: &str) -> Result<String, String> {
         "http" | "https" => Err(format!("not a valid web address: {url}")),
         other => Err(format!("only web links can be opened, not {other}:")),
     }
+}
+
+/// The YouTube results page for a query, properly encoded.
+pub fn youtube_search_url(query: &str) -> Result<String, String> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Err("say what to search for".into());
+    }
+    reqwest::Url::parse_with_params("https://www.youtube.com/results", &[("search_query", q)])
+        .map(|u| u.to_string())
+        .map_err(|e| e.to_string())
 }
 
 fn open_website(app: &AppHandle, url: &str) -> Result<Output, String> {
@@ -369,6 +389,12 @@ fn delete_file(path: &str) -> Result<Output, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn youtube_search_is_encoded() {
+        assert_eq!(youtube_search_url("ເພງ ລາວ &x=1").unwrap(), "https://www.youtube.com/results?search_query=%E0%BB%80%E0%BA%9E%E0%BA%87+%E0%BA%A5%E0%BA%B2%E0%BA%A7+%26x%3D1");
+        assert!(youtube_search_url("  ").is_err());
+    }
 
     #[test]
     fn urls_are_normalized_and_limited_to_web() {

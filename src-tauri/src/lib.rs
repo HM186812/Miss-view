@@ -1,6 +1,7 @@
 mod brain;
 mod ledges;
 mod media;
+mod news;
 mod perches;
 mod settings;
 mod skills;
@@ -98,6 +99,10 @@ pub fn run() {
             brain_cmd::reset_memory,
             brain_cmd::open_memories,
             brain_cmd::open_personality,
+            news::news_get,
+            news::news_save,
+            news::news_defaults,
+            news::news_test,
             voice::voice_get,
             voice::voice_save,
             voice::voice_forget_eleven_key,
