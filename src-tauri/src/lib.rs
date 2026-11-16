@@ -1,13 +1,216 @@
+mod brain;
+mod ledges;
+mod media;
+mod perches;
+mod settings;
+mod skills;
+mod tools;
+mod voice;
+
+use brain::commands::{self as brain_cmd, BrainState};
+use tauri::{
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, WindowEvent, Wry,
+};
+
+/// The tray's quiet-mode checkbox, kept so the settings window can sync it.
+pub struct QuietItem(pub CheckMenuItem<Wry>);
+
+/// "Quit" from her right-click menu.
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Bumped on every show/hide, so a late fallback hide can tell it's stale.
+static TOGGLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Hide: she walks into her door first (the page hides the window when done).
+/// Show: she steps back out.
+fn toggle_main(app: &AppHandle) {
+    use std::sync::atomic::Ordering;
+    let Some(w) = app.get_webview_window("main") else { return };
+    let gen = TOGGLES.fetch_add(1, Ordering::SeqCst) + 1;
+    if w.is_visible().unwrap_or(false) {
+        let _ = app.emit_to("main", "char-exit", ());
+        // If the page doesn't answer, hide anyway.
+        let app = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(2500));
+            if TOGGLES.load(Ordering::SeqCst) == gen {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
+        });
+    } else {
+        show_main(app);
+        let _ = app.emit_to("main", "char-enter", ());
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
+        // Off until the user turns it on in Settings → General.
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if tools::is_stop_shortcut(shortcut) {
+                        if event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                            tools::stop(app);
+                        }
+                    } else {
+                        voice::on_shortcut(app, event.state());
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![
+            ledges::list_windows,
+            ledges::window_rect,
+            perches::list_perches,
+            media::media_get,
+            media::media_control,
+            media::media_seek,
+            brain_cmd::chat_send,
+            brain_cmd::get_settings,
+            brain_cmd::has_key,
+            brain_cmd::save_settings,
+            brain_cmd::brain_test,
+            brain_cmd::model_can_see,
+            brain_cmd::usage_get,
+            brain_cmd::forget_key,
+            brain_cmd::list_models,
+            brain_cmd::last_reply,
+            brain_cmd::reset_memory,
+            brain_cmd::open_memories,
+            voice::voice_get,
+            voice::voice_save,
+            voice::voice_forget_eleven_key,
+            voice::voice_download,
+            voice::voice_mics,
+            voice::voice_mic_check,
+            voice::voice_ptt_start,
+            voice::voice_ptt_stop,
+            voice::voice_stop,
+            voice::voice_test,
+            voice::call_start,
+            voice::call_stop,
+            tools::tools_get,
+            tools::tools_save,
+            tools::tool_answer,
+            tools::tools_stop,
+            tools::tool_log_recent,
+            tools::open_tool_log,
+            settings::appearance_get,
+            settings::character_save,
+            settings::general_get,
+            settings::set_quiet,
+            settings::finish_onboarding,
+            settings::autostart_get,
+            settings::autostart_set,
+            settings::open_settings,
+            settings::open_apps,
+            quit_app,
+            skills::skills_list,
+            skills::skills_set_enabled,
+            skills::skills_remove,
+            skills::skills_install,
+            skills::skills_open_folder,
+        ])
+        // Closing the settings window only hides it; the app lives in the tray.
+        .on_window_event(|window, event| {
+            if window.label() == "settings" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            let memory = brain::memory::Memory::open(&dir)?;
+            app.manage(BrainState::new(memory));
+            voice::setup(app.handle())?;
+            tools::setup(app.handle())?;
+            media::setup(app.handle());
+            let general = settings::general(app.handle());
+
+            let open_settings = MenuItem::with_id(app, "settings", "ເປີດການຕັ້ງຄ່າ…", true, None::<&str>)?;
+            let toggle = MenuItem::with_id(app, "toggle", "ເຊື່ອງ / ສະແດງ Miss Viwe", true, None::<&str>)?;
+            let quiet = CheckMenuItem::with_id(app, "quiet", "ໂໝດງຽບ", true, general.quiet, None::<&str>)?;
+            let sep1 = PredefinedMenuItem::separator(app)?;
+            let chat = MenuItem::with_id(app, "chat", "ລົມ", true, None::<&str>)?;
+            let stop = MenuItem::with_id(app, "hush", "ຢຸດທຸກຢ່າງ (Ctrl+Alt+P)", true, None::<&str>)?;
+            let poses = Submenu::with_items(
+                app,
+                "ທ່າທາງ",
+                true,
+                &[
+                    &MenuItem::with_id(app, "dance", "ເຕັ້ນ", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "music", "ຟັງເພງ", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "sleep", "ນອນ", true, None::<&str>)?,
+                    &MenuItem::with_id(app, "wake", "ຕື່ນ", true, None::<&str>)?,
+                ],
+            )?;
+            let sep2 = PredefinedMenuItem::separator(app)?;
+            let quit = MenuItem::with_id(app, "quit", "ອອກ", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &sep1, &chat, &stop, &poses, &sep2, &quit])?;
+            app.manage(QuietItem(quiet));
+
+            TrayIconBuilder::with_id("main-tray")
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Miss Viwe")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "settings" => settings::open_window(app, None),
+                    "toggle" => toggle_main(app),
+                    "quiet" => {
+                        let on = !settings::general(app).quiet;
+                        if let Err(e) = settings::set_quiet(app.clone(), on) {
+                            eprintln!("quiet mode: {e}");
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    "hush" => tools::stop(app),
+                    id => {
+                        // chat and poses are handled by the character window.
+                        show_main(app);
+                        let _ = app.emit_to("main", "tray-action", id.to_string());
+                    }
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        toggle_main(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+
+            // First run: walk through setup in the settings window.
+            if !general.onboarded {
+                settings::open_window(app.handle(), Some("onboarding"));
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
