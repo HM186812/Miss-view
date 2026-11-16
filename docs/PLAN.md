@@ -36,26 +36,31 @@
 
 ແບ່ງໂມດູນຕັ້ງແຕ່ມື້ທຳອິດ. ຫ້າມມີໄຟລ໌ໃດຍາວເກີນ ~500 ແຖວ; ຖ້າເກີນໃຫ້ແຍກ.
 
+ໂຄງສ້າງແທ້ (ອັບເດດ 16/11/2026). ແຜນເດີມໃຊ້ຊື່ `body/ ears/ hands/ eyes/`; ຕັດສິນໃຈໃຊ້ຊື່ຕາມໜ້າທີ່ຂ້າງລຸ່ມນີ້ແທນການຍ້າຍໄຟລ໌.
+
 ```
-my-companion/
-  src/                    ← UI (React + TS)
-    body/                 ← sprite, state machine, ຟີຊິກ, ລາກ
-    bubble/               ← bubble ຂໍ້ຄວາມ + ກ່ອງພິມ
-    settings/             ← ໜ້າຕັ້ງຄ່າ (ໜ້າຕ່າງທີ 2)
-    activity/             ← panel ສະແດງຂັ້ນທີ່ກຳລັງເຮັດ + ປຸ່ມ Allow/Deny
+Miss_Viwe/
+  src/                    ← UI (React + TS); ໜ້າຕ່າງ 3 ອັນໃຊ້ bundle ດຽວ
+    character/            ← sprite, state machine, ການເຄື່ອນໄຫວ, ເມນູ        (ແຜນເດີມ: body/)
+    desktop/              ← ບ່ອນນັ່ງ: ຂອບໜ້າຕ່າງ, ໄອຄອນ, taskbar, ການປ່ອຍ
+    chat/                 ← bubble, ກ່ອງພິມ, ແນບຮູບ                          (ແຜນເດີມ: bubble/)
+    tools/                ← ໜ້າສິດ tool, ການ໌ດ Allow/Deny                    (ແຜນເດີມ: activity/)
+    voice/                ← ແຖບໂທ, ກົດຄ້າງເພື່ອເວົ້າ
+    media/                ← ແທບເພງ ແລະ ໜ້າຕ່າງເພງ
+    settings/             ← ໜ້າຕັ້ງຄ່າ (noir), onboarding, skills, ການໃຊ້ງານ
+    ai/brain.ts           ← ຝັ່ງ UI ຂອງສະໝອງ, preset ຂອງ provider
   src-tauri/src/
-    brain/                ← Provider trait, adapters, prompt, agent loop
-    memory/               ← ປະຫວັດລົມ, ບົດສະຫຼຸບ, memories.md
-    ears/                 ← mic, VAD, ASR, wake word
-    voice/                ← TTS, ຕັດປະໂຫຍກ, ຄິວສຽງ, barge-in
-    hands/                ← tool registry, ລະບົບສິດ, tool ແຕ່ລະໂຕ
-    eyes/                 ← screenshot + ຫຍໍ້ຮູບ
-    store/                ← SQLite, keychain, settings
-  assets/sprites/         ← PNG + sprites.json
-  personality.md          ← ບຸກຄະລິກ, ວິທີເວົ້າ, ຂໍ້ຫ້າມ
+    brain/                ← Provider, adapters, prompt, personality, ຄວາມຈຳ, keychain   (ລວມ memory/ + store/)
+    voice/                ← mic, VAD, ASR, TTS, ຕັດປະໂຫຍກ, ໂໝດໂທ                  (ລວມ ears/ + voice/)
+    tools/                ← ລະບົບສິດ, tool ແຕ່ລະໂຕ, screenshot, ອ່ານໜ້າຕ່າງ, ໄຟລ໌, ຄັງຂໍ້ມູນ  (ລວມ hands/ + eyes/)
+    ledges.rs, perches.rs ← ຕຳແໜ່ງໜ້າຕ່າງ, ໄອຄອນ, ປຸ່ມ taskbar
+    media.rs, settings.rs, skills.rs
+  public/sprites/         ← PNG ຂອງຕົວລະຄອນ                                  (ແຜນເດີມ: assets/sprites/)
   docs/PLAN.md            ← ໄຟລ໌ນີ້
-  CLAUDE.md               ← ກົດການເຮັດວຽກໃນ repo ນີ້ (ສ້າງໃນ Phase 0)
+  CLAUDE.md               ← ກົດການເຮັດວຽກໃນ repo ນີ້
 ```
+
+`personality.md` ແລະ `memories.md` ຢູ່ໃນໂຟນເດີຂໍ້ມູນຂອງແອັບ (`%APPDATA%\com.missviwe.app\`) ເພື່ອໃຫ້ຜູ້ໃຊ້ແກ້ໄດ້. ຄັງຂໍ້ມູນຢູ່ໃນ `Documents\Miss Viwe\`.
 
 ## ວິທີເຮັດວຽກ (ກົດສຳລັບ Claude Code)
 
@@ -66,7 +71,7 @@ my-companion/
 5. **ຫ້າມ hard-code API key** ຫຼື ຂຽນລົງໄຟລ໌ໃດໆ. ໃຊ້ keychain ເທົ່ານັ້ນ.
 6. **Error ເປັນພາສາຄົນ:** key ຜິດ, ໝົດໂຄຕ້າ, ບໍ່ມີເນັດ, Ollama ບໍ່ໄດ້ເປີດ, ບໍ່ມີ mic.
 7. ຖ້າບໍ່ແນ່ໃຈ ຫຼື ມີທາງເລືອກຫຼາຍທາງ ໃຫ້ຖາມ, ຢ່າເດົາ.
-8. ຂໍ້ຄວາມທີ່ຜູ້ໃຊ້ເຫັນໃນ UI ໃຫ້ຮອງຮັບພາສາລາວ ແລະ ອັງກິດ (ເກັບໃນໄຟລ໌ i18n).
+8. ຂໍ້ຄວາມທີ່ຜູ້ໃຊ້ເຫັນໃນ UI ໃຫ້ຮອງຮັບພາສາລາວ ແລະ ອັງກິດ (ເກັບໃນໄຟລ໌ i18n). ຕັດສິນໃຈ 16/11/2026: ເລື່ອນໄປເຮັດກ່ອນ Phase 8; ດຽວນີ້ UI ເປັນລາວຢ່າງດຽວ.
 
 ---
 
@@ -78,6 +83,8 @@ my-companion/
 - `git init` + commit ທຳອິດ.
 
 ✅ `npm run tauri dev` ເປີດໜ້າຕ່າງໄດ້, `cargo test` ແລະ `npm test` ແລ່ນໄດ້ (ເຖິງຈະຍັງບໍ່ມີ test).
+
+**ສະຖານະ (16/11/2026): ຈົບແລ້ວ.** Commit ແລ້ວ, ມີ CLAUDE.md, Vitest (`npm test`), cargo test ຜ່ານ. ໂຄງສ້າງໂຟນເດີ: ໃຊ້ຊື່ຕາມໜ້າທີ່ (ເບິ່ງຂ້າງເທິງ). i18n: ເລື່ອນໄປກ່ອນ Phase 8.
 
 ## Phase 1: ຕົວລະຄອນເທິງ desktop
 

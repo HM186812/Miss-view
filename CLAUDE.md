@@ -50,7 +50,7 @@ src-tauri/src/
 public/sprites, public/cursors   the developer's own art
 ```
 
-The folder names differ from the plan's `body/ ears/ hands/ eyes/` layout; reorganizing is still open (Phase 0).
+The folder names differ from the plan's original `body/ ears/ hands/ eyes/` layout on purpose; docs/PLAN.md maps one to the other.
 
 ## Rules
 
@@ -62,7 +62,7 @@ The folder names differ from the plan's `body/ ears/ hands/ eyes/` layout; reorg
 6. Errors are plain human language (Lao): wrong key, out of quota, no internet, Ollama not running, no mic.
 7. Unsure, or several valid options? Ask, don't guess. Check crate/package APIs against current docs, not memory.
 8. Keep files under ~500 lines; split when over. (Currently over: `settings.css`, `voice/mod.rs`, `brain/commands.rs`, `useCompanion.ts`.)
-9. User-facing text should support Lao and English through i18n (planned; UI is Lao-only today).
+9. User-facing text should support Lao and English through i18n (deferred to just before Phase 8; UI is Lao-only today).
 
 ## Safety model (do not weaken)
 
