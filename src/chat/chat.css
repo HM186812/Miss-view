@@ -1,0 +1,332 @@
+/* Chat with Viwe: the settings window's black-and-white look, compact.
+   Bubble above her, input row below it, tool steps and Allow/Deny cards. */
+.chat,
+.approval {
+  --c-bg: #0e0e0d;
+  --c-surface: #171716;
+  --c-raise: #232321;
+  --c-line: #2e2d2a;
+  --c-line-strong: #4d4b46;
+  --c-text: #f2efe6;
+  --c-silver: #b3b1aa;
+  --c-graphite: #8c8a84;
+  font-family: "Noto Sans Lao", "Leelawadee UI", "Phetsarath OT", system-ui, sans-serif;
+}
+
+.chat {
+  width: 276px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  animation: chat-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Her speech bubble, with a small tail pointing down at her. */
+.bubble {
+  position: relative;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--c-bg);
+  color: var(--c-text);
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 0.35);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+.bubble::selection,
+.bubble *::selection {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+.bubble.listening {
+  border-color: var(--c-text);
+}
+
+/* Input row */
+.chat-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--c-bg);
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.3);
+}
+.chat-row:focus-within {
+  border-color: var(--c-line-strong);
+}
+.chat-row input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: var(--c-text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  caret-color: var(--c-text);
+}
+.chat-row input::placeholder {
+  color: var(--c-graphite);
+}
+.chat-row input:disabled {
+  opacity: 0.6;
+}
+.chat-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--c-silver);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.chat-btn:hover:not(:disabled) {
+  background: var(--c-raise);
+  color: var(--c-text);
+}
+.chat-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.chat-btn.on {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+/* Send: a white disc once there's something to send. */
+.chat-btn.send.ready {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+.chat-btn:focus-visible,
+.stop-btn:focus-visible,
+.approval button:focus-visible {
+  outline: 2px solid var(--c-text);
+  outline-offset: 2px;
+}
+
+/* What she's doing (tool steps) */
+.steps {
+  padding: 8px 10px;
+  background: var(--c-bg);
+  color: var(--c-text);
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  font-size: 12px;
+}
+.steps ol {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  max-height: 96px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-line-strong) transparent;
+}
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--c-silver);
+}
+.steps li.running,
+.steps li.asking {
+  color: var(--c-text);
+}
+.steps li.error,
+.steps li.denied {
+  color: var(--c-graphite);
+  text-decoration: line-through;
+}
+.step-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.step-mark.spin {
+  border: 1.5px solid var(--c-line-strong);
+  border-top-color: var(--c-text);
+  border-radius: 50%;
+  width: 12px;
+  height: 12px;
+  animation: step-spin 0.8s linear infinite;
+}
+@keyframes step-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.stop-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 8px;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.stop-btn:hover {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+.stop-btn kbd {
+  font: 500 10px ui-monospace, monospace;
+  color: var(--c-graphite);
+}
+.stop-btn:hover kbd {
+  color: var(--c-line-strong);
+}
+
+/* Allow / Deny card */
+.approval {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  box-sizing: border-box;
+  width: 276px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--c-bg);
+  color: var(--c-text);
+  border: 1px solid var(--c-line-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.5);
+  font-size: 13px;
+}
+.approval.danger {
+  border-style: dashed;
+  border-color: var(--c-silver);
+}
+.approval-title {
+  font-weight: 700;
+}
+.approval-what {
+  padding: 8px 10px;
+  border: 1px solid var(--c-line);
+  border-radius: 8px;
+  background: var(--c-surface);
+  word-break: break-word;
+  user-select: text;
+}
+.approval-warn {
+  font-size: 12px;
+  color: var(--c-silver);
+}
+.approval-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.approval .text-btn {
+  padding: 6px 2px;
+  border: none;
+  background: none;
+  color: var(--c-silver);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--c-line-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.approval .text-btn:hover {
+  color: var(--c-text);
+}
+.approval .primary {
+  min-height: 32px;
+  padding: 6px 18px;
+  border: 1px solid var(--c-text);
+  border-radius: 8px;
+  background: var(--c-text);
+  color: var(--c-bg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.approval .primary:hover {
+  background: #fff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat {
+    animation: none;
+  }
+  .step-mark.spin {
+    animation: none;
+  }
+}
+
+/* Pictures waiting to be sent */
+.chat-pics {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  gap: 6px;
+}
+.chat-pics li {
+  position: relative;
+  width: 48px;
+  height: 48px;
+}
+.chat-pics img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 8px;
+  box-sizing: border-box;
+}
+.chat-pics button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 50%;
+  background: var(--c-bg);
+  color: var(--c-text);
+  cursor: pointer;
+}
