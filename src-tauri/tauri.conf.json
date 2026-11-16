@@ -11,9 +11,52 @@
   },
   "app": {
     "windows": [
-      { "title": "Miss_Viwe", "width": 1000, "height": 700 }
+      {
+        "label": "main",
+        "title": "Miss Viwe",
+        "width": 300,
+        "height": 440,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false
+      },
+      {
+        "label": "settings",
+        "title": "Miss Viwe — ການຕັ້ງຄ່າ",
+        "url": "index.html?window=settings",
+        "width": 640,
+        "height": 500,
+        "minWidth": 560,
+        "minHeight": 420,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "decorations": true,
+        "skipTaskbar": false
+      },
+      {
+        "label": "player",
+        "title": "Miss Viwe — ເພງ",
+        "url": "index.html?window=player",
+        "width": 300,
+        "height": 160,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "focus": false,
+        "visible": false
+      }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
