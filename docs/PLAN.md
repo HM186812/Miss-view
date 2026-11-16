@@ -192,6 +192,8 @@ Miss_Viwe/
 
 ✅ CI ຂຽວ, smoke test PASS ທຸກແຖວ, ຕິດຕັ້ງຈາກ installer ໄດ້ ແລະ ອັບເດດເອງໄດ້.
 
+**ສະຖານະ (16/11/2026):** ເຮັດແລ້ວ: `--smoke-test` (PASS 9/9 ກັບ release build), CI ສຳລັບ Windows (`.github/workflows/ci.yml`), SECURITY.md, PRIVACY.md, THIRD-PARTY-NOTICES.md (ສ້າງຈາກ metadata ແທ້), installer ໃໝ່ (.exe 11 MB, .msi 15 MB, ໂມເດວສຽງດາວໂຫຼດຕອນໃຊ້). ເຫຼືອ: ອັບເດດອັດຕະໂນມັດ (ຕ້ອງຕັດສິນເລື່ອງ repo private), code signing, i18n, CI ຂອງ macOS/Linux.
+
 ---
 
 ## ເລີ່ມເລີຍ

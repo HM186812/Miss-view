@@ -19,8 +19,12 @@ npm run tauri dev        # run the app (character + settings + player windows)
 npm test                 # Vitest: pure UI logic in src/**/*.test.ts
 npx tsc --noEmit         # type-check the UI
 cd src-tauri && cargo test   # Rust unit tests (no network, no keys)
-npm run tauri build      # installer
+npm run tauri build      # installer (src-tauri/target/release/bundle/{nsis,msi})
+src-tauri/target/release/Miss_Viwe.exe --smoke-test   # PASS/FAIL per check, exit code; report in %TEMP%\miss-viwe-smoke.txt
+node scripts/third-party-notices.mjs                  # regenerate THIRD-PARTY-NOTICES.md after dependency changes
 ```
+
+CI: `.github/workflows/ci.yml` (Windows: tsc, Vitest, vite build, cargo test) on every push. Remote: `origin` = private GitHub repo. Docs for users: SECURITY.md, PRIVACY.md, THIRD-PARTY-NOTICES.md.
 
 Rust tests marked `#[ignore]` hit real things (Ollama, mic/speaker models, the screen, media). Run one on purpose, e.g. `cargo test --lib real_ollama -- --ignored --nocapture`; each test's doc comment gives its exact command.
 

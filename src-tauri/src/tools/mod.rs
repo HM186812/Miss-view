@@ -438,3 +438,22 @@ async fn ask(app: &AppHandle, tool: &catalog::Tool, summary: &str, input: &Value
 
 #[cfg(test)]
 mod tests;
+
+/// Smoke test: a note and a file round-trip in a temp folder.
+pub fn notes_save_for_smoke(root: &std::path::Path) -> Result<String, String> {
+    notes::save(root, "cars", "Smoke", "brake pads ok", "now")?;
+    if !notes::read(root, "cars/Smoke.md")?.contains("brake pads ok") {
+        return Err("note did not read back".into());
+    }
+    let f = root.join("code").join("hello.py");
+    files::write_file(&f, "print('hi')\n", false, &root.join("appdata"))?;
+    if !files::read_file(&f, 1)?.contains("print('hi')") {
+        return Err("file did not read back".into());
+    }
+    Ok("knowledge base + files".into())
+}
+
+/// Smoke test: UI Automation can list windows.
+pub fn screen_text_list() -> Result<String, String> {
+    screen_text::list_windows()
+}

@@ -4,6 +4,7 @@ mod media;
 mod news;
 mod perches;
 mod settings;
+mod smoke;
 mod skills;
 mod tools;
 mod voice;
@@ -159,6 +160,13 @@ pub fn run() {
             voice::setup(app.handle())?;
             tools::setup(app.handle())?;
             media::setup(app.handle());
+            if smoke::requested() {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let code = smoke::run(&h).await;
+                    h.exit(code);
+                });
+            }
             let general = settings::general(app.handle());
 
             let open_settings = MenuItem::with_id(app, "settings", "ເປີດການຕັ້ງຄ່າ…", true, None::<&str>)?;

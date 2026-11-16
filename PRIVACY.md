@@ -1,0 +1,41 @@
+# Privacy
+
+Miss Viwe has no account, no server of its own, no analytics and no telemetry. It talks to the internet only for the things listed below.
+
+## What leaves your computer
+
+| Where | When | What is sent |
+|---|---|---|
+| **The AI provider you pick** (Anthropic, OpenAI, Google Gemini, Nous Portal, OpenRouter, NVIDIA, or a custom server) | Every message | Your message, the last 20 messages, the conversation summary, your `memories.md` and `personality.md`, the local time, and the names of open apps (only if "share open apps" is on). When you allow a tool: its result, e.g. a screenshot, a window's text, a file's text, news headlines. |
+| Nothing (local AI) | If you pick **Ollama** or **LM Studio** | Everything stays on your computer. |
+| **ElevenLabs** | Only if you turn on ElevenLabs voices | The text she speaks. |
+| **GitHub** (sherpa-onnx releases) | The first time a voice feature is used | A download request for the speech models. Nothing about you. Each file is checked against a pinned SHA-256. |
+| **News sites** (your feeds in Settings → ຂ່າວ) | When you ask for the news | A normal request for the feed. |
+| **OpenRouter** | Settings → Usage, with OpenRouter selected | Your key, to read your remaining credit. |
+| **Websites you ask her to open** | When you ask | They open in your own browser, as if you had clicked a link. |
+
+Speech recognition runs **on your computer**: your microphone audio is not sent anywhere. The microphone is only used while you hold the talk key or are in a call.
+
+Each AI provider handles what it receives under its own privacy policy. Pick a local model if nothing should leave your computer.
+
+## What is stored, and where
+
+All on your computer:
+
+| What | Where |
+|---|---|
+| Conversation history, summary, token usage | `%APPDATA%\com.missviwe.app\memory.db` |
+| What she remembers about you | `%APPDATA%\com.missviwe.app\memories.md` |
+| Her personality | `%APPDATA%\com.missviwe.app\personality.md` |
+| Settings, tool permissions, news feeds | `%APPDATA%\com.missviwe.app\settings.json` |
+| Tool log | `%APPDATA%\com.missviwe.app\tool-log.jsonl` |
+| Installed skills, speech models | `%APPDATA%\com.missviwe.app\skills\`, `models\` |
+| Notes / knowledge base | `Documents\Miss Viwe\` |
+| API keys | Windows Credential Manager |
+
+## Deleting your data
+
+- **Settings → ຄວາມຈຳ → ລຶບການລົມ**: history and summary.
+- **Settings → ຄວາມຈຳ → ລຶບຄວາມຈຳທັງໝົດ**: also `memories.md` (moved to the Recycle Bin).
+- **Settings → ສະໝອງ → forget key** removes an API key from the keychain.
+- Uninstalling leaves your data in place; delete `%APPDATA%\com.missviwe.app\` and `Documents\Miss Viwe\` to remove everything.
