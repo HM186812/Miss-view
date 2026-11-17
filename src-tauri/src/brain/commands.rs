@@ -166,6 +166,10 @@ pub async fn chat_send(
     let mut actions: Vec<String> = Vec::new();
     let mut notice = None;
     let mut late_error = None;
+    // The last successful request: did it fill the reply cap, and its tokens
+    // (to spot an Ollama prompt cut to fit its context).
+    let mut last_truncated = false;
+    let mut last_usage = Usage::default();
     let mut step = 0usize;
     let mut rounds = 0usize;
     loop {
@@ -180,6 +184,8 @@ pub async fn chat_send(
             }
             Some(Ok(r)) => {
                 used.add(&r.usage);
+                last_truncated = r.truncated;
+                last_usage = r.usage.clone();
                 remember_limits(&app, &state, &settings.provider, r.limits.clone());
                 r
             }
@@ -266,12 +272,19 @@ pub async fn chat_send(
     speech.finish();
 
     let clean = texts.join("\n");
-    {
-        // History keeps a short note of what was done, so the next turn knows.
-        let mut saved = clean.clone();
-        if !actions.is_empty() {
-            saved.push_str(&format!("\n\n(actions: {})", actions.join("; ")));
+    if super::ollama::is_ollama(&settings.base_url) {
+        if let Some(ctx) = super::ollama::context_length(&state.http, &settings.base_url, &settings.model).await {
+            if super::ollama::prompt_was_cut(last_usage.input, last_usage.output, ctx) {
+                notice = super::turn::join_notice(notice, Some(super::ollama::cut_notice(ctx)));
+            }
         }
+    }
+    if clean.is_empty() && late_error.is_none() && notice.is_none() {
+        notice = Some(super::turn::empty_reply_notice(last_truncated).to_string());
+    }
+    {
+        // History keeps a short note of what was done (and why it stopped), so the next turn knows.
+        let saved = super::turn::history_entry(&clean, &actions, late_error.as_ref());
         let mem = state.mem();
         let save = || -> rusqlite::Result<()> {
             // History keeps text only; note that pictures were shown.

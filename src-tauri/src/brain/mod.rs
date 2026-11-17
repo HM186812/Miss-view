@@ -9,12 +9,14 @@ pub mod gemini;
 pub mod filter;
 pub mod memory;
 pub mod memory_commands;
+pub mod ollama;
 pub mod openai;
 pub mod personality;
 pub mod prompt;
 pub mod quota;
 pub mod secrets;
 pub mod sse;
+pub mod turn;
 pub mod usage;
 pub mod wait;
 #[cfg(test)]

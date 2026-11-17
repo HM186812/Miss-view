@@ -232,6 +232,10 @@ struct BodyOpts {
     /// Send max_completion_tokens instead of max_tokens.
     completion_tokens: bool,
     stream_options: bool,
+    /// Ollama: no thinking (reasoning_effort "none") and a smaller reply cap.
+    /// Small thinking models spent the whole reply budget thinking and never
+    /// answered (qwen3.5:2b, 17/11).
+    ollama: bool,
 }
 
 fn is_openai(base_url: &str) -> bool {
@@ -240,7 +244,11 @@ fn is_openai(base_url: &str) -> bool {
 
 fn request_body(model: &str, req: &ChatRequest, o: BodyOpts) -> Value {
     let mut body = json!({ "model": model, "messages": messages_json(req), "stream": true });
-    body[if o.completion_tokens { "max_completion_tokens" } else { "max_tokens" }] = json!(req.max_tokens);
+    let max = if o.ollama { req.max_tokens.min(super::ollama::MAX_REPLY_TOKENS) } else { req.max_tokens };
+    body[if o.completion_tokens { "max_completion_tokens" } else { "max_tokens" }] = json!(max);
+    if o.ollama {
+        body["reasoning_effort"] = json!("none");
+    }
     if o.stream_options {
         // Ask for token counts in the last chunk.
         body["stream_options"] = json!({ "include_usage": true });
@@ -265,6 +273,10 @@ fn retry_without(status: u16, body: &str, o: BodyOpts) -> Option<BodyOpts> {
     if o.stream_options && lower.contains("stream_options") && rejected {
         return Some(BodyOpts { stream_options: false, ..o });
     }
+    // e.g. an older Ollama or a model that can't take "none".
+    if o.ollama && (lower.contains("reasoning") || lower.contains("think")) {
+        return Some(BodyOpts { ollama: false, ..o });
+    }
     None
 }
 
@@ -278,7 +290,11 @@ impl Provider for OpenAiCompat {
         // OpenAI itself wants max_completion_tokens (newer GPT models reject
         // max_tokens); other servers take max_tokens. If a server rejects either
         // that or stream_options, send once more the way it accepts.
-        let mut body_opts = BodyOpts { completion_tokens: is_openai(&self.base_url), stream_options: true };
+        let mut body_opts = BodyOpts {
+            completion_tokens: is_openai(&self.base_url),
+            stream_options: true,
+            ollama: super::ollama::is_ollama(&self.base_url),
+        };
         let limit = super::wait::limit_for(&self.base_url);
         let mut tries = 0;
         let resp = loop {
@@ -463,25 +479,41 @@ mod tests {
     #[test]
     fn openai_gets_max_completion_tokens_others_max_tokens() {
         let req = ChatRequest { system_stable: "S".into(), system_memory: String::new(), messages: vec![Msg::new(Role::User, "hi")], max_tokens: 900, tools: Vec::new() };
-        let openai = request_body("gpt-x", &req, BodyOpts { completion_tokens: is_openai("https://api.openai.com/v1"), stream_options: true });
+        let openai = request_body("gpt-x", &req, BodyOpts { completion_tokens: is_openai("https://api.openai.com/v1"), stream_options: true, ollama: false });
         assert_eq!(openai["max_completion_tokens"], 900);
-        assert!(openai.get("max_tokens").is_none());
+        assert!(openai.get("max_tokens").is_none() && openai.get("reasoning_effort").is_none());
         assert_eq!(openai["stream_options"]["include_usage"], true);
-        let local = request_body("qwen3", &req, BodyOpts { completion_tokens: is_openai("http://localhost:11434/v1"), stream_options: false });
+        let local = request_body("qwen3", &req, BodyOpts { completion_tokens: is_openai("http://localhost:11434/v1"), stream_options: false, ollama: false });
         assert_eq!(local["max_tokens"], 900);
         assert!(local.get("stream_options").is_none() && local.get("tools").is_none());
     }
 
     #[test]
+    fn ollama_gets_no_thinking_and_a_smaller_reply_cap() {
+        let mut req = ChatRequest { system_stable: "S".into(), system_memory: String::new(), messages: vec![Msg::new(Role::User, "hi")], max_tokens: 4000, tools: Vec::new() };
+        let o = BodyOpts { completion_tokens: false, stream_options: true, ollama: true };
+        let body = request_body("qwen3.5:2b", &req, o);
+        assert_eq!(body["reasoning_effort"], "none");
+        assert_eq!(body["max_tokens"], crate::brain::ollama::MAX_REPLY_TOKENS);
+        req.max_tokens = 200;
+        assert_eq!(request_body("qwen3.5:2b", &req, o)["max_tokens"], 200);
+        // A server that rejects it: retried once without, then no loop.
+        let e = r#"{"error":{"message":"invalid reasoning_effort value"}}"#;
+        let next = retry_without(400, e, o).unwrap();
+        assert!(!next.ollama && next.stream_options);
+        assert_eq!(retry_without(400, e, next), None);
+    }
+
+    #[test]
     fn rejected_fields_are_retried_once_each() {
-        let start = BodyOpts { completion_tokens: false, stream_options: true };
+        let start = BodyOpts { completion_tokens: false, stream_options: true, ollama: false };
         // OpenAI's wording for newer models.
         let e = r#"{"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.","type":"invalid_request_error"}}"#;
         let next = retry_without(400, e, start).unwrap();
         assert!(next.completion_tokens && next.stream_options);
         assert_eq!(retry_without(400, e, next), None, "no loop");
         let e = r#"{"error":{"message":"Unrecognized request argument supplied: stream_options"}}"#;
-        assert_eq!(retry_without(400, e, start).unwrap(), BodyOpts { completion_tokens: false, stream_options: false });
+        assert_eq!(retry_without(400, e, start).unwrap(), BodyOpts { completion_tokens: false, stream_options: false, ollama: false });
         assert_eq!(retry_without(401, e, start), None);
         assert_eq!(retry_without(400, r#"{"error":{"message":"bad model"}}"#, start), None);
     }
