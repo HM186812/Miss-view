@@ -8,7 +8,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const RELEASES_REPO = "HM186812/Miss-viwe-releases";
+const RELEASES_REPO = "HM186812/Miss-viwe-release";
 const KEY = join(homedir(), ".tauri", "miss-viwe.key");
 const [version, notes = ""] = process.argv.slice(2);
 
