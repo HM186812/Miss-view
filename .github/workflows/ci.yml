@@ -26,6 +26,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # sherpa-onnx-sys downloads its native libs into target/sherpa-onnx-prebuilt.
+          # The cached build script output points there, so that folder must be
+          # cached too, or every later run fails to link sherpa-onnx-c-api.
+          # (v2: drops the old caches that lack it.)
+          prefix-key: v2-sherpa
+          cache-directories: src-tauri/target/sherpa-onnx-prebuilt
 
       - name: Install npm packages
         run: npm ci
