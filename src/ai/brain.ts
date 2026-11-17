@@ -131,7 +131,7 @@ export function localTimeString(): string {
 
 interface BrainError {
   kind: string;
-  detail?: string;
+  detail?: string | number;
 }
 
 function isBrainError(e: unknown): e is BrainError {
@@ -145,7 +145,7 @@ export function errorKind(e: unknown): string | null {
 /** Plain-language (Lao) explanation of a failed request. */
 export function errorText(e: unknown): string {
   if (!isBrainError(e)) return `ມີບັນຫາ: ${String(e)}`;
-  const d = e.detail ?? "";
+  const d = String(e.detail ?? "");
   switch (e.kind) {
     case "not_configured":
       return "ຍັງບໍ່ໄດ້ເລືອກ AI ເທື່ອ ⚙️ ຕັ້ງຄ່າກ່ອນເດີ້";
@@ -154,9 +154,14 @@ export function errorText(e: unknown): string {
     case "bad_key":
       return "API key ບໍ່ຖືກຕ້ອງ ຫຼື ໝົດອາຍຸແລ້ວ 😣 ກວດເບິ່ງໃນໜ້າຕັ້ງຄ່າ";
     case "quota":
-      return "ເງິນ ຫຼື ໂຄຕ້າໃນບັນຊີ AI ໝົດແລ້ວ 💸 ເຕີມກ່ອນ ຫຼື ປ່ຽນໄປໃຊ້ Ollama ໃນເຄື່ອງ";
-    case "rate_limited":
-      return "ລົມໄວໂພດ ຂໍພັກຈັກໜ່ອຍ ແລ້ວລອງໃໝ່ເດີ້ 😮‍💨";
+      return quotaText(String(d));
+    case "rate_limited": {
+      const s = Number(d) || 0;
+      const wait = s > 0 ? `ລໍ ${waitText(s)} ` : "ລໍຈັກໜ່ອຍ ";
+      return `ຖາມໄວເກີນທີ່ບັນຊີນີ້ອະນຸຍາດ (ຈຳກັດຕໍ່ນາທີ, ບໍ່ແມ່ນເງິນໝົດ) 😮‍💨 ${wait}ແລ້ວຖາມໃໝ່ເດີ້`;
+    }
+    case "region_blocked":
+      return "ຜູ້ໃຫ້ບໍລິການ AI ນີ້ບໍ່ເປີດໃຫ້ໃຊ້ໃນປະເທດຂອງເຈົ້າ 🌏 ລອງ Gemini, Claude ຫຼື OpenRouter";
     case "offline":
       return "ເຊື່ອມອິນເຕີເນັດບໍ່ໄດ້ 📡 ກວດເບິ່ງເນັດກ່ອນເດີ້";
     case "local_server_down":
@@ -185,6 +190,32 @@ export function errorText(e: unknown): string {
       return "ອັນນີ້ຂໍບໍ່ຕອບເດີ້ 🙏";
     default:
       return `ມີບັນຫາ: ${d || e.kind}`;
+  }
+}
+
+/** 37 → "37 ວິນາທີ", 432 → "8 ນາທີ", 7200 → "2 ຊົ່ວໂມງ". */
+function waitText(s: number): string {
+  if (s < 60) return `${s} ວິນາທີ`;
+  if (s < 3600) return `${Math.ceil(s / 60)} ນາທີ`;
+  return `${Math.ceil(s / 3600)} ຊົ່ວໂມງ`;
+}
+
+/** Detail "kind|model|provider message" (see quota.rs). */
+function quotaText(d: string): string {
+  const [kind = "", model = ""] = d.split("|", 2);
+  const said = d.split("|").slice(2).join("|").trim();
+  const quote = said ? `\nຂໍ້ຄວາມຈາກຜູ້ໃຫ້ບໍລິການ: "${said}"` : "";
+  switch (kind) {
+    case "credit":
+      return (
+        "ບັນຊີ API ນີ້ບໍ່ມີເງິນ (credit) ເຫຼືອ 💸 ປ່ຽນ model ບໍ່ຊ່ວຍ: ຕ້ອງເຕີມເງິນໃນໜ້າ Billing ຂອງເວັບຜູ້ໃຫ້ບໍລິການ. " +
+        "ໝາຍເຫດ: ChatGPT Plus ຫຼື Claude Pro ໃຊ້ກັບ API ບໍ່ໄດ້, ຕ້ອງເຕີມແຍກ. ຫຼື ໃຊ້ Gemini (ມີຟຣີ) ແທນ" +
+        quote
+      );
+    case "daily":
+      return `ໂຄຕ້າມື້ນີ້ຂອງ ${model || "model ນີ້"} ໝົດແລ້ວ 📅 ລໍມື້ໃໝ່ ຫຼື ປ່ຽນ model ອື່ນໃນໜ້າຕັ້ງຄ່າ (ໂຄຕ້າແຍກຕາມ model)` + quote;
+    default:
+      return "ບັນຊີ AI ປະຕິເສດເພາະເກີນໂຄຕ້າ 💸 ລໍຈັກໜ່ອຍແລ້ວລອງໃໝ່, ຖ້າຍັງບໍ່ໄດ້ ກວດເງິນ/ໂຄຕ້າໃນເວັບຜູ້ໃຫ້ບໍລິການ" + quote;
   }
 }
 

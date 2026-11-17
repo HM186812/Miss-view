@@ -283,7 +283,7 @@ impl Provider for Anthropic {
         }
         let limit = super::wait::limit_for(&self.base_url);
         let body = request_body(&self.model, &req);
-        let mut busy_tries = 0;
+        let mut tries = 0;
         let resp = loop {
             let send = self
                 .http
@@ -298,14 +298,16 @@ impl Provider for Anthropic {
             if status.is_success() {
                 break resp;
             }
+            let wait_header = super::wait::retry_after(resp.headers());
             let text = resp.text().await.unwrap_or_default();
-            match super::wait::busy_retry(status.as_u16(), busy_tries) {
+            let err = from_status(status.as_u16(), &text, &self.model).with_retry_after(wait_header);
+            match super::wait::retry_pause(status.as_u16(), &err, tries) {
                 Some(pause) => {
-                    eprintln!("AI server busy (HTTP {status}), sending again in {pause:?}");
-                    busy_tries += 1;
+                    eprintln!("AI server: {err}; sending again in {pause:?}");
+                    tries += 1;
                     tokio::time::sleep(pause).await;
                 }
-                None => return Err(from_status(status.as_u16(), &text, &self.model).into()),
+                None => return Err(err.into()),
             }
         };
 

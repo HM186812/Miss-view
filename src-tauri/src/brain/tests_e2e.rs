@@ -166,6 +166,34 @@ fn still_busy_after_retries_says_so() {
 }
 
 #[test]
+fn short_rate_limit_waits_and_tries_again() {
+    let rate = r#"{"error":{"message":"Rate limit reached for gpt-5 on tokens per min (TPM): Limit 30000, Used 29000, Requested 2000. Please try again in 1s.","type":"tokens","code":"rate_limit_exceeded"}}"#;
+    let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n";
+    let (base, _) = fake_server_seq(&[("429 Too Many Requests", "application/json", rate), ("200 OK", "text/event-stream", sse)]);
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: base, model: "gpt-5".into(), api_key: None };
+    assert_eq!(collect(&p).0.unwrap(), "ok");
+
+    let msg = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n\
+               event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let anthropic_rate = r#"{"type":"error","error":{"type":"rate_limit_error","message":"Please try again in 1s"}}"#;
+    let (base, _) = fake_server_seq(&[("429 Too Many Requests", "application/json", anthropic_rate), ("200 OK", "text/event-stream", msg)]);
+    let p = Anthropic { http: reqwest::Client::new(), base_url: base, model: "m".into(), api_key: "sk".into() };
+    assert_eq!(collect(&p).0.unwrap(), "hi");
+}
+
+#[test]
+fn out_of_credit_is_said_at_once_without_retrying() {
+    // One response only: a retry would find no server and fail differently.
+    let no_credit = r#"{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","param":null,"code":"insufficient_quota"}}"#;
+    let (base, _) = fake_server("429 Too Many Requests", "application/json", no_credit);
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: base, model: "gpt-5".into(), api_key: None };
+    assert_eq!(
+        classify(&collect(&p).0.unwrap_err()),
+        BrainError::Quota("credit|gpt-5|You exceeded your current quota, please check your plan and billing details.".into())
+    );
+}
+
+#[test]
 fn local_server_not_running_is_explained() {
     // Port 9 (discard) on localhost: nothing listens there, so the connect is refused.
     let p = OpenAiCompat {

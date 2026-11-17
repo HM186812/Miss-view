@@ -49,6 +49,10 @@ fn parse_chunk(data: &str, model: &str) -> Result<Delta, BrainError> {
         Err(_) => return Ok(Delta::default()), // keep-alives and the like
     };
     if let Some(err) = v.get("error") {
+        // OpenRouter and Gemini put an HTTP status in `code` mid-stream.
+        if let Some(status) = err.get("code").and_then(Value::as_u64).filter(|s| (400..600).contains(s)) {
+            return Err(from_status(status as u16, data, model));
+        }
         let message = err.get("message").and_then(Value::as_str).unwrap_or_else(|| err.as_str().unwrap_or(""));
         let code = err
             .get("code")
@@ -269,7 +273,7 @@ impl Provider for OpenAiCompat {
         // that or stream_options, send once more the way it accepts.
         let mut body_opts = BodyOpts { completion_tokens: is_openai(&self.base_url), stream_options: true };
         let limit = super::wait::limit_for(&self.base_url);
-        let mut busy_tries = 0;
+        let mut tries = 0;
         let resp = loop {
             let body = request_body(&self.model, &req, body_opts);
             let mut http = self.http.post(endpoint(&self.base_url, "chat/completions")).json(&body);
@@ -283,16 +287,18 @@ impl Provider for OpenAiCompat {
             if status.is_success() {
                 break resp;
             }
+            let wait_header = super::wait::retry_after(resp.headers());
             let text = resp.text().await.unwrap_or_default();
-            if let Some(pause) = super::wait::busy_retry(status.as_u16(), busy_tries) {
-                eprintln!("AI server busy (HTTP {status}), sending again in {pause:?}");
-                busy_tries += 1;
+            let err = from_status(status.as_u16(), &text, &self.model).with_retry_after(wait_header);
+            if let Some(pause) = super::wait::retry_pause(status.as_u16(), &err, tries) {
+                eprintln!("AI server: {err}; sending again in {pause:?}");
+                tries += 1;
                 tokio::time::sleep(pause).await;
                 continue;
             }
             match retry_without(status.as_u16(), &text, body_opts) {
                 Some(next) => body_opts = next,
-                None => return Err(from_status(status.as_u16(), &text, &self.model).into()),
+                None => return Err(err.into()),
             }
         };
 
@@ -397,7 +403,11 @@ mod tests {
         let role_only = r#"{"choices":[{"delta":{"role":"assistant"}}]}"#;
         assert_eq!(parse_chunk(role_only, "m").unwrap(), Delta::default());
         let err = r#"{"error":{"message":"quota","code":"insufficient_quota"}}"#;
-        assert_eq!(parse_chunk(err, "m"), Err(BrainError::Quota));
+        assert_eq!(parse_chunk(err, "m"), Err(BrainError::Quota("credit|m|quota".into())));
+        let rate = r#"{"error":{"message":"Rate limit reached. Please try again in 2s.","code":"rate_limit_exceeded"}}"#;
+        assert_eq!(parse_chunk(rate, "m"), Err(BrainError::RateLimited(2)));
+        let routed = r#"{"error":{"code":402,"message":"Insufficient credits"}}"#;
+        assert_eq!(parse_chunk(routed, "m"), Err(BrainError::Quota("credit|m|Insufficient credits".into())));
     }
 
     #[test]

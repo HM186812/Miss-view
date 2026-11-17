@@ -12,6 +12,7 @@ pub mod memory_commands;
 pub mod openai;
 pub mod personality;
 pub mod prompt;
+pub mod quota;
 pub mod secrets;
 pub mod sse;
 pub mod usage;

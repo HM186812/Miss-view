@@ -11,10 +11,19 @@ pub enum BrainError {
     MissingKey,
     #[error("API key rejected")]
     BadKey,
-    #[error("out of credits / quota")]
-    Quota,
-    #[error("rate limited")]
-    RateLimited,
+    /// Out of money, or a daily cap used up. Detail: "kind|model|message",
+    /// kind = credit (top up), daily (wait for tomorrow or switch model) or
+    /// unknown; message = the provider's own words (see `quota.rs`).
+    #[error("out of credits / quota ({0})")]
+    Quota(String),
+    /// Too many requests or tokens for now. Detail: seconds the provider says
+    /// to wait (0 when it didn't say).
+    #[error("rate limited (wait {0} s)")]
+    RateLimited(u64),
+    /// The provider doesn't serve this country (OpenAI's
+    /// unsupported_country_region_territory).
+    #[error("not available in this region")]
+    RegionBlocked,
     #[error("no internet connection")]
     Offline,
     /// A local server (Ollama, LM Studio) isn't running. Detail: its name.
@@ -83,15 +92,11 @@ pub fn from_transport(err: &reqwest::Error, base_url: &str) -> BrainError {
 
 /// An HTTP error response. `body` is the response text (JSON or not).
 pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
+    if let Some(e) = super::quota::classify(status, body, model) {
+        eprintln!("AI server answered HTTP {status}: {}", short(body));
+        return e;
+    }
     let lower = body.to_lowercase();
-    let quota_words = [
-        "insufficient_quota",
-        "credit balance",
-        "insufficient credits",
-        "billing",
-        "quota",
-        "payment required",
-    ];
     match status {
         400 | 404 | 422 if is_tools_unsupported(&lower) => BrainError::ToolsUnsupported,
         400 | 404 if is_not_for_chat(&lower) => BrainError::ModelCantChat(model.to_string()),
@@ -103,15 +108,6 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
         // Gemini answers a wrong or missing key with 400 ("Please pass a valid
         // API key" / "API key not valid").
         400 if lower.contains("valid api key") || lower.contains("api key not valid") || lower.contains("api_key_invalid") => BrainError::BadKey,
-        402 => BrainError::Quota,
-        // Gemini says "You exceeded your current quota … billing" for every 429;
-        // its quota id tells a daily cap (really used up) from a per-minute one
-        // (wait a moment).
-        429 if lower.contains("perday") || lower.contains("per day") => BrainError::Quota,
-        429 if lower.contains("perminute") || lower.contains("per minute") => BrainError::RateLimited,
-        429 if quota_words.iter().any(|w| lower.contains(w)) => BrainError::Quota,
-        429 => BrainError::RateLimited,
-        400 if quota_words.iter().any(|w| lower.contains(w)) => BrainError::Quota,
         404 => BrainError::ModelNotFound(model.to_string()),
         400 if lower.contains("model") && (lower.contains("not found") || lower.contains("does not exist")) => {
             BrainError::ModelNotFound(model.to_string())
@@ -155,10 +151,12 @@ fn is_tools_unsupported(lower: &str) -> bool {
 pub fn from_stream_error(kind: &str, message: &str, model: &str) -> BrainError {
     match kind {
         "overloaded_error" | "api_error" | "server_error" => BrainError::ServerBusy(kind.to_string()),
-        "rate_limit_error" => BrainError::RateLimited,
-        "authentication_error" | "permission_error" => BrainError::BadKey,
-        "not_found_error" => BrainError::ModelNotFound(model.to_string()),
-        "insufficient_quota" | "billing_error" => BrainError::Quota,
+        "rate_limit_error" | "rate_limit_exceeded" => {
+            BrainError::RateLimited(super::quota::wait_in_message(message).unwrap_or(0))
+        }
+        "authentication_error" | "permission_error" | "invalid_api_key" => BrainError::BadKey,
+        "not_found_error" | "model_not_found" => BrainError::ModelNotFound(model.to_string()),
+        "insufficient_quota" | "billing_error" => BrainError::Quota(format!("credit|{model}|{}", short(message))),
         _ => BrainError::Other(short(message).to_string()),
     }
 }
@@ -166,6 +164,16 @@ pub fn from_stream_error(kind: &str, message: &str, model: &str) -> BrainError {
 fn short(s: &str) -> &str {
     let end = s.char_indices().nth(300).map(|(i, _)| i).unwrap_or(s.len());
     &s[..end]
+}
+
+impl BrainError {
+    /// Fill in the wait from a Retry-After header when the body didn't say.
+    pub fn with_retry_after(self, secs: Option<u64>) -> Self {
+        match (self, secs) {
+            (BrainError::RateLimited(0), Some(s)) => BrainError::RateLimited(s),
+            (e, _) => e,
+        }
+    }
 }
 
 /// Pull our error back out of an anyhow chain, or wrap whatever it is.
@@ -182,23 +190,18 @@ mod tests {
     #[test]
     fn statuses_map_to_plain_kinds() {
         assert_eq!(from_status(401, "", "m"), BrainError::BadKey);
-        assert_eq!(from_status(402, "", "m"), BrainError::Quota);
+        // Quota and rate-limit bodies in detail: quota.rs.
+        assert_eq!(from_status(402, "", "m"), BrainError::Quota("credit|m|".into()));
         assert_eq!(
-            from_status(429, r#"{"error":{"code":"insufficient_quota"}}"#, "m"),
-            BrainError::Quota
+            from_status(429, r#"{"error":{"code":"insufficient_quota","message":"no money"}}"#, "m"),
+            BrainError::Quota("credit|m|no money".into())
         );
-        assert_eq!(from_status(429, "slow down", "m"), BrainError::RateLimited);
-        let gemini = |quota_id: &str| {
-            format!(
-                r#"[{{"error":{{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED","details":[{{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{{"quotaId":"{quota_id}"}}]}},{{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"37s"}}]}}}}]"#
-            )
-        };
-        assert_eq!(from_status(429, &gemini("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), "m"), BrainError::RateLimited);
-        assert_eq!(from_status(429, &gemini("GenerateContentInputTokensPerModelPerMinute-FreeTier"), "m"), BrainError::RateLimited);
-        assert_eq!(from_status(429, &gemini("GenerateRequestsPerDayPerProjectPerModel-FreeTier"), "m"), BrainError::Quota);
+        assert_eq!(from_status(429, "slow down", "m"), BrainError::RateLimited(0));
+        assert_eq!(BrainError::RateLimited(0).with_retry_after(Some(5)), BrainError::RateLimited(5));
+        assert_eq!(BrainError::RateLimited(9).with_retry_after(Some(5)), BrainError::RateLimited(9));
         assert_eq!(
             from_status(400, "Your credit balance is too low", "m"),
-            BrainError::Quota
+            BrainError::Quota("credit|m|Your credit balance is too low".into())
         );
         assert_eq!(
             from_status(404, r#"{"error":"model 'llama9' not found"}"#, "llama9"),
