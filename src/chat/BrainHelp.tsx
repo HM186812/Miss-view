@@ -41,6 +41,32 @@ export function BrainHelp({ provider, needsKey }: { provider: string; needsKey: 
       <p className="muted">
         ຖ້າຂຶ້ນ ⚠ "ສັ່ງງານບໍ່ໄດ້", model ນັ້ນລົມໄດ້ຢ່າງດຽວ. ຖ້າ Viwe ບອກວ່າ model ຖືກປິດ ຫຼື ບໍ່ຕອບ, ກັບມາເລືອກ model ອື່ນ.
       </p>
+
+      <h4>Base URL ແມ່ນຫຍັງ?</h4>
+      <p>
+        ແມ່ນທີ່ຢູ່ຂອງ server AI ທີ່ Viwe ສົ່ງຂໍ້ຄວາມໄປຫາ. ແຕ່ລະເຈົ້າມີທີ່ຢູ່ຂອງໃຜລາວ, ແລະ key ຂອງເຈົ້າໃດໃຊ້ໄດ້ກັບທີ່ຢູ່ຂອງເຈົ້ານັ້ນເທົ່ານັ້ນ.
+      </p>
+      <ol>
+        <li>
+          <b>ໃຊ້ OpenAI, Claude, Gemini, OpenRouter, NVIDIA, Nous:</b> ບໍ່ຕ້ອງແຕະ. ເລືອກຜູ້ໃຫ້ບໍລິການແລ້ວທີ່ຢູ່ຈະຖືກຕື່ມໃຫ້ເອງ.
+        </li>
+        <li>
+          <b>ໃຊ້ Ollama ຫຼື LM Studio ໃນເຄື່ອງ:</b> ກໍບໍ່ຕ້ອງແຕະ, ເວັ້ນແຕ່ປ່ຽນ port ເອງ (Ollama <code>11434</code>, LM Studio{" "}
+          <code>1234</code>).
+        </li>
+        <li>
+          <b>ໃຊ້ server ອື່ນ:</b> ເລືອກ "ອື່ນໆ (OpenAI-compatible)", ສຳເນົາ Base URL ຈາກເອກະສານຂອງ server ນັ້ນ (ມັກລົງທ້າຍດ້ວຍ{" "}
+          <code>/v1</code>), ວາງໃສ່, ແລ້ວກົດ <b>Test</b>.
+        </li>
+      </ol>
+      <p className="muted">
+        ຢ່າໃສ່ <code>/chat/completions</code> ທ້າຍ: ແອັບຕື່ມໃຫ້ເອງ. ຖ້າແກ້ຈົນໃຊ້ບໍ່ໄດ້, ເລືອກຜູ້ໃຫ້ບໍລິການເກົ່າຄືນໃໝ່ (ຫຼື ກົດ "ໃຊ້ …" ໃຕ້ຊ່ອງ) ເພື່ອກັບໄປທີ່ຢູ່ມາດຕະຖານ.
+      </p>
+      <p className="muted">
+        ທີ່ຢູ່ມາດຕະຖານ: OpenAI <code>https://api.openai.com/v1</code> · Claude <code>https://api.anthropic.com/v1</code> · Gemini{" "}
+        <code>https://generativelanguage.googleapis.com/v1beta/openai</code> · OpenRouter <code>https://openrouter.ai/api/v1</code> · Ollama{" "}
+        <code>http://localhost:11434/v1</code>
+      </p>
     </details>
   );
 }

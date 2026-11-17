@@ -8,6 +8,7 @@ import {
   type Caps,
   type Settings,
 } from "../ai/brain";
+import { baseUrlProblem } from "./baseUrl";
 import { BrainHelp } from "./BrainHelp";
 
 interface Props {
@@ -35,6 +36,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   const [testing, setTesting] = useState(false);
   const [filter, setFilter] = useState("");
   const preset = presetOf(s.provider);
+  const urlProblem = baseUrlProblem(s.base_url, preset.baseUrl, preset.label);
 
   /** Fill the model list by itself when it can: local servers, or a stored key. */
   function autoLoad(next: Settings, keyStored: boolean) {
@@ -161,6 +163,22 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
           placeholder="https://…/v1"
           spellCheck={false}
         />
+        <span className="muted url-hint">
+          ທີ່ຢູ່ຂອງ server AI. ເລືອກຜູ້ໃຫ້ບໍລິການແລ້ວມັນຕື່ມໃຫ້ເອງ: ປົກກະຕິບໍ່ຕ້ອງແກ້.
+        </span>
+        {urlProblem && (
+          <span className="url-problem" role="status">
+            ⚠ {urlProblem.text}
+            {urlProblem.fix && (
+              <>
+                {" "}
+                <button type="button" className="link" onClick={() => setS({ ...s, base_url: urlProblem.fix! })}>
+                  ໃຊ້ {urlProblem.fix}
+                </button>
+              </>
+            )}
+          </span>
+        )}
       </label>
 
       <label>
