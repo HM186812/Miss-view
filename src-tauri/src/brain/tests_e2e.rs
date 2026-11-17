@@ -197,7 +197,7 @@ fn real_gemini() {
     let ask = |tools: Vec<crate::brain::ToolSpec>| ChatRequest {
         system_stable: super::prompt::stable(super::personality::DEFAULT),
         system_memory: String::new(),
-        messages: vec![Msg::new(Role::User, super::prompt::user_turn("ສະບາຍດີ", "Tuesday 17 November, 08:30", &[]))],
+        messages: vec![Msg::new(Role::User, super::prompt::user_turn(&std::env::var("VIWE_PROMPT").unwrap_or_else(|_| "ສະບາຍດີ".into()), "Tuesday 17 November, 08:30", &[]))],
         max_tokens: 400,
         tools,
     };
@@ -207,7 +207,7 @@ fn real_gemini() {
     }
     let tools: Vec<_> = crate::tools::catalog::TOOLS.iter().map(crate::tools::catalog::Tool::spec).collect();
     match tauri::async_runtime::block_on(p.chat(ask(tools), &|_| {})) {
-        Ok(r) => println!("chat with tools OK: {:?} calls={}", r.text, r.calls.len()),
+        Ok(r) => println!("chat with tools OK: {:?} calls={:?}", r.text, r.calls.iter().map(|c| (&c.name, &c.input)).collect::<Vec<_>>()),
         Err(e) => println!("chat with tools ERROR: {:?} | {e}", classify(&e)),
     }
 }
