@@ -287,7 +287,7 @@ function App() {
         chatOpen={panel === "chat"}
         onChat={() => show(panel === "none" ? "chat" : "none")}
         onSettings={() => appSettings.open("brain")}
-        notes={state === "dance" || (onPlayer && state === "perch" && !!track?.playing)}
+        notes={state === "dance" || state === "music" || (onPlayer && state === "perch" && !!track?.playing)}
         onMenu={openMenu}
         inCall={inCall}
         onCall={toggleCall}
