@@ -35,6 +35,14 @@ fn parse_role(s: &str) -> Role {
     }
 }
 
+/// A saved reply without the "(actions: …)" note that commands.rs appends.
+fn without_actions(saved: &str) -> String {
+    match saved.rfind("(actions: ") {
+        Some(i) if saved.trim_end().ends_with(')') => saved[..i].trim().to_string(),
+        _ => saved.trim().to_string(),
+    }
+}
+
 impl Memory {
     pub fn open(dir: &Path) -> rusqlite::Result<Self> {
         let _ = std::fs::create_dir_all(dir);
@@ -121,15 +129,14 @@ impl Memory {
     }
 
     pub fn last_reply(&self) -> Option<String> {
-        self.db
-            .query_row(
-                "SELECT content FROM messages WHERE role = 'assistant' ORDER BY id DESC LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten()
+        // The "(actions: …)" note is for the model, not for her opening bubble;
+        // a turn that was only tools falls back to the last thing she said.
+        let mut st = self
+            .db
+            .prepare("SELECT content FROM messages WHERE role = 'assistant' ORDER BY id DESC LIMIT 10")
+            .ok()?;
+        let rows: Vec<String> = st.query_map([], |r| r.get(0)).ok()?.flatten().collect();
+        rows.iter().map(|c| without_actions(c)).find(|c| !c.is_empty())
     }
 
     /// Record one request's tokens (and drop rows older than 120 days).
@@ -385,6 +392,18 @@ mod tests {
         assert_eq!(r[0].content, "m6");
         assert_eq!(r[0].role, Role::User);
         assert_eq!(m.last_reply().as_deref(), Some("m23"));
+    }
+
+    #[test]
+    fn last_reply_hides_the_actions_note() {
+        let m = mem();
+        assert_eq!(m.last_reply(), None);
+        m.add(Role::Assistant, "ເປີດໃຫ້ແລ້ວ 😑\n\n(actions: ເປີດເວັບໄຊ: https://www.youtube.com → ok)").unwrap();
+        assert_eq!(m.last_reply().as_deref(), Some("ເປີດໃຫ້ແລ້ວ 😑"));
+        // Seen 17/11: a turn that only ran tools opened the app with this note.
+        m.add(Role::User, "ເຂົ້າໄປສ້າງ ໜ້າຮ້ານຄ້າໃຫ້ແນ່").unwrap();
+        m.add(Role::Assistant, "(actions: ເບິ່ງລາຍຊື່ໜ້າຕ່າງ → ok; ອ່ານຂໍ້ຄວາມໃນໜ້າຕ່າງ: index.jsp → ok)").unwrap();
+        assert_eq!(m.last_reply().as_deref(), Some("ເປີດໃຫ້ແລ້ວ 😑"));
     }
 
     #[test]
