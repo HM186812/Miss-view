@@ -80,6 +80,9 @@ pub struct ReplyDto {
     spoken: bool,
     /// Something to tell the user besides the reply (Lao), e.g. tools were skipped.
     notice: Option<String>,
+    /// The request failed after something was already said or done; the UI
+    /// explains it in plain words like any other failure.
+    error: Option<BrainError>,
 }
 
 /// Send one message and stream the reply. `local_time` comes from the UI,
@@ -162,6 +165,7 @@ pub async fn chat_send(
     let mut pose = None;
     let mut actions: Vec<String> = Vec::new();
     let mut notice = None;
+    let mut late_error = None;
     let mut step = 0usize;
     let mut rounds = 0usize;
     loop {
@@ -192,7 +196,7 @@ pub async fn chat_send(
                         return Err(err);
                     }
                     // Keep what was already done and said.
-                    notice = Some(format!("({err})"));
+                    late_error = Some(err);
                     break;
                 }
             },
@@ -286,7 +290,7 @@ pub async fn chat_send(
         let _ = state.mem().add_usage(&settings.provider, &settings.model, &used);
     }
     maybe_summarize(app, settings);
-    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice })
+    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error })
 }
 
 const STOPPED: &str = "⏹ ຢຸດແລ້ວ";

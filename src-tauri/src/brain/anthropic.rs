@@ -282,20 +282,32 @@ impl Provider for Anthropic {
             return Err(BrainError::MissingKey.into());
         }
         let limit = super::wait::limit_for(&self.base_url);
-        let send = self
-            .http
-            .post(endpoint(&self.base_url, "messages"))
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", API_VERSION)
-            .header("anthropic-beta", FALLBACK_BETA)
-            .json(&request_body(&self.model, &req))
-            .send();
-        let resp = super::wait::within(limit, send).await?.map_err(|e| from_transport(&e, &self.base_url))?;
-        let status = resp.status();
-        if !status.is_success() {
+        let body = request_body(&self.model, &req);
+        let mut busy_tries = 0;
+        let resp = loop {
+            let send = self
+                .http
+                .post(endpoint(&self.base_url, "messages"))
+                .header("x-api-key", &self.api_key)
+                .header("anthropic-version", API_VERSION)
+                .header("anthropic-beta", FALLBACK_BETA)
+                .json(&body)
+                .send();
+            let resp = super::wait::within(limit, send).await?.map_err(|e| from_transport(&e, &self.base_url))?;
+            let status = resp.status();
+            if status.is_success() {
+                break resp;
+            }
             let text = resp.text().await.unwrap_or_default();
-            return Err(from_status(status.as_u16(), &text, &self.model).into());
-        }
+            match super::wait::busy_retry(status.as_u16(), busy_tries) {
+                Some(pause) => {
+                    eprintln!("AI server busy (HTTP {status}), sending again in {pause:?}");
+                    busy_tries += 1;
+                    tokio::time::sleep(pause).await;
+                }
+                None => return Err(from_status(status.as_u16(), &text, &self.model).into()),
+            }
+        };
 
         let limits = usage::from_headers(resp.headers());
         let mut parser = SseParser::default();
@@ -479,7 +491,7 @@ mod tests {
     fn stream_errors_and_refusals() {
         let mut t = Turn::default();
         let err = r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
-        assert_eq!(t.apply(err, "m"), Err(BrainError::ServerBusy));
+        assert_eq!(t.apply(err, "m"), Err(BrainError::ServerBusy("overloaded_error".into())));
         t.apply(r#"{"type":"message_delta","delta":{"stop_reason":"refusal"}}"#, "m").unwrap();
         assert!(t.refused);
         let think = r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"x"}}"#;

@@ -11,16 +11,36 @@ use std::sync::{Arc, Mutex};
 
 /// Serve one HTTP response, returning the base URL and the captured request.
 fn fake_server(status: &str, content_type: &str, body: &str) -> (String, Arc<Mutex<String>>) {
+    fake_server_seq(&[(status, content_type, body)])
+}
+
+/// Serve these responses in order, one per connection. The captured request
+/// is the last one received.
+fn fake_server_seq(responses: &[(&str, &str, &str)]) -> (String, Arc<Mutex<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
+    let responses: Vec<String> = responses
+        .iter()
+        .map(|(status, content_type, body)| {
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+        })
+        .collect();
     let seen = Arc::new(Mutex::new(String::new()));
     let seen2 = seen.clone();
     std::thread::spawn(move || {
-        let (mut sock, _) = listener.accept().unwrap();
+        for response in responses {
+            let (sock, _) = listener.accept().unwrap();
+            answer(sock, &response, &seen2);
+        }
+    });
+    (format!("http://{addr}/v1"), seen)
+}
+
+fn answer(mut sock: std::net::TcpStream, response: &str, seen: &Mutex<String>) {
+    {
         let mut buf = vec![0u8; 65536];
         let mut req = Vec::new();
         // Read headers + body (Content-Length) of the request.
@@ -41,10 +61,9 @@ fn fake_server(status: &str, content_type: &str, body: &str) -> (String, Arc<Mut
                 break;
             }
         }
-        *seen2.lock().unwrap() = String::from_utf8_lossy(&req).into_owned();
+        *seen.lock().unwrap() = String::from_utf8_lossy(&req).into_owned();
         sock.write_all(response.as_bytes()).unwrap();
-    });
-    (format!("http://{addr}/v1"), seen)
+    }
 }
 
 fn request() -> ChatRequest {
@@ -115,6 +134,35 @@ fn http_errors_become_plain_kinds() {
     let (base, _) = fake_server("200 OK", "text/event-stream", refusal);
     let p = Anthropic { http: reqwest::Client::new(), base_url: base, model: "m".into(), api_key: "sk".into() };
     assert_eq!(classify(&collect(&p).0.unwrap_err()), BrainError::Refused);
+}
+
+#[test]
+fn busy_server_is_tried_again() {
+    let busy = r#"{"error":{"code":503,"message":"The model is overloaded. Please try again later.","status":"UNAVAILABLE"}}"#;
+    let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ມາແລ້ວ\"}}]}\n\ndata: [DONE]\n\n";
+    let (base, _) = fake_server_seq(&[
+        ("503 Service Unavailable", "application/json", busy),
+        ("200 OK", "text/event-stream", sse),
+    ]);
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: base, model: "m".into(), api_key: None };
+    assert_eq!(collect(&p).0.unwrap(), "ມາແລ້ວ");
+
+    let msg = "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n\
+               event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+    let (base, _) = fake_server_seq(&[
+        ("529 Overloaded", "application/json", r#"{"type":"error","error":{"type":"overloaded_error"}}"#),
+        ("200 OK", "text/event-stream", msg),
+    ]);
+    let p = Anthropic { http: reqwest::Client::new(), base_url: base, model: "m".into(), api_key: "sk".into() };
+    assert_eq!(collect(&p).0.unwrap(), "hi");
+}
+
+#[test]
+fn still_busy_after_retries_says_so() {
+    let busy = ("503 Service Unavailable", "application/json", r#"{"error":{"message":"overloaded"}}"#);
+    let (base, _) = fake_server_seq(&[busy, busy, busy]);
+    let p = OpenAiCompat { http: reqwest::Client::new(), base_url: base, model: "m".into(), api_key: None };
+    assert_eq!(classify(&collect(&p).0.unwrap_err()), BrainError::ServerBusy("503".into()));
 }
 
 #[test]

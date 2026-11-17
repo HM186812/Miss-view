@@ -269,6 +269,7 @@ impl Provider for OpenAiCompat {
         // that or stream_options, send once more the way it accepts.
         let mut body_opts = BodyOpts { completion_tokens: is_openai(&self.base_url), stream_options: true };
         let limit = super::wait::limit_for(&self.base_url);
+        let mut busy_tries = 0;
         let resp = loop {
             let body = request_body(&self.model, &req, body_opts);
             let mut http = self.http.post(endpoint(&self.base_url, "chat/completions")).json(&body);
@@ -283,6 +284,12 @@ impl Provider for OpenAiCompat {
                 break resp;
             }
             let text = resp.text().await.unwrap_or_default();
+            if let Some(pause) = super::wait::busy_retry(status.as_u16(), busy_tries) {
+                eprintln!("AI server busy (HTTP {status}), sending again in {pause:?}");
+                busy_tries += 1;
+                tokio::time::sleep(pause).await;
+                continue;
+            }
             match retry_without(status.as_u16(), &text, body_opts) {
                 Some(next) => body_opts = next,
                 None => return Err(from_status(status.as_u16(), &text, &self.model).into()),

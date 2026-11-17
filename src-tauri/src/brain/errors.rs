@@ -30,8 +30,10 @@ pub enum BrainError {
     /// "old|suggested" — the suggestion is empty when none was given.
     #[error("model retired: {0}")]
     ModelRetired(String),
-    #[error("provider is overloaded")]
-    ServerBusy,
+    /// The provider answered 5xx (or an overloaded/server error mid-stream).
+    /// Detail: the HTTP status ("503") or the stream error kind.
+    #[error("provider is overloaded ({0})")]
+    ServerBusy(String),
     /// No answer (or a silent stream) for this many seconds.
     #[error("no answer for {0} s")]
     Timeout(u64),
@@ -102,6 +104,11 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
         // API key" / "API key not valid").
         400 if lower.contains("valid api key") || lower.contains("api key not valid") || lower.contains("api_key_invalid") => BrainError::BadKey,
         402 => BrainError::Quota,
+        // Gemini says "You exceeded your current quota … billing" for every 429;
+        // its quota id tells a daily cap (really used up) from a per-minute one
+        // (wait a moment).
+        429 if lower.contains("perday") || lower.contains("per day") => BrainError::Quota,
+        429 if lower.contains("perminute") || lower.contains("per minute") => BrainError::RateLimited,
         429 if quota_words.iter().any(|w| lower.contains(w)) => BrainError::Quota,
         429 => BrainError::RateLimited,
         400 if quota_words.iter().any(|w| lower.contains(w)) => BrainError::Quota,
@@ -109,7 +116,10 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
         400 if lower.contains("model") && (lower.contains("not found") || lower.contains("does not exist")) => {
             BrainError::ModelNotFound(model.to_string())
         }
-        500..=599 => BrainError::ServerBusy,
+        500..=599 => {
+            eprintln!("AI server answered HTTP {status}: {}", short(body));
+            BrainError::ServerBusy(status.to_string())
+        }
         _ => BrainError::Other(format!("HTTP {status}: {}", short(body))),
     }
 }
@@ -144,7 +154,7 @@ fn is_tools_unsupported(lower: &str) -> bool {
 /// An error event that arrived inside an otherwise successful stream.
 pub fn from_stream_error(kind: &str, message: &str, model: &str) -> BrainError {
     match kind {
-        "overloaded_error" | "api_error" | "server_error" => BrainError::ServerBusy,
+        "overloaded_error" | "api_error" | "server_error" => BrainError::ServerBusy(kind.to_string()),
         "rate_limit_error" => BrainError::RateLimited,
         "authentication_error" | "permission_error" => BrainError::BadKey,
         "not_found_error" => BrainError::ModelNotFound(model.to_string()),
@@ -178,6 +188,14 @@ mod tests {
             BrainError::Quota
         );
         assert_eq!(from_status(429, "slow down", "m"), BrainError::RateLimited);
+        let gemini = |quota_id: &str| {
+            format!(
+                r#"[{{"error":{{"code":429,"message":"You exceeded your current quota, please check your plan and billing details.","status":"RESOURCE_EXHAUSTED","details":[{{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{{"quotaId":"{quota_id}"}}]}},{{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"37s"}}]}}}}]"#
+            )
+        };
+        assert_eq!(from_status(429, &gemini("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"), "m"), BrainError::RateLimited);
+        assert_eq!(from_status(429, &gemini("GenerateContentInputTokensPerModelPerMinute-FreeTier"), "m"), BrainError::RateLimited);
+        assert_eq!(from_status(429, &gemini("GenerateRequestsPerDayPerProjectPerModel-FreeTier"), "m"), BrainError::Quota);
         assert_eq!(
             from_status(400, "Your credit balance is too low", "m"),
             BrainError::Quota
@@ -186,7 +204,7 @@ mod tests {
             from_status(404, r#"{"error":"model 'llama9' not found"}"#, "llama9"),
             BrainError::ModelNotFound("llama9".into())
         );
-        assert_eq!(from_status(529, "overloaded", "m"), BrainError::ServerBusy);
+        assert_eq!(from_status(529, "overloaded", "m"), BrainError::ServerBusy("529".into()));
         assert_eq!(
             from_status(400, r#"[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]"#, "m"),
             BrainError::BadKey

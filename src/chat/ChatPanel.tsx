@@ -148,7 +148,7 @@ export function ChatPanel(props: Props) {
     });
     try {
       const reply = await brain.send(text, localTimeString(), images.map(({ media_type, base64 }) => ({ media_type, base64 })));
-      setLastReply([reply.text, reply.notice].filter(Boolean).join("\n") || "…");
+      setLastReply([reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…");
       onReplyDone(isPose(reply.pose) ? reply.pose : null, reply.spoken);
     } catch (err) {
       onReplyDone(null, false);

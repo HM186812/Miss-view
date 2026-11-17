@@ -14,6 +14,17 @@ pub fn limit_for(base_url: &str) -> Duration {
     if is_local(base_url) { LOCAL } else { CLOUD }
 }
 
+/// Pauses before sending again after a "busy" answer (see `busy_retry`).
+pub const BUSY_RETRIES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+
+/// Cloud servers (Gemini above all) answer 500/502/503/504/529 now and then
+/// when they're overloaded; the same request usually works seconds later.
+/// After the `tries`-th busy answer: how long to wait before sending again,
+/// or None to give up and show the error.
+pub fn busy_retry(status: u16, tries: usize) -> Option<Duration> {
+    matches!(status, 500 | 502 | 503 | 504 | 529).then(|| BUSY_RETRIES.get(tries).copied()).flatten()
+}
+
 /// `fut`, or BrainError::Timeout once `limit` passes.
 pub async fn within<T>(limit: Duration, fut: impl Future<Output = T>) -> Result<T, BrainError> {
     tokio::time::timeout(limit, fut).await.map_err(|_| BrainError::Timeout(limit.as_secs()))
@@ -28,6 +39,17 @@ mod tests {
         assert_eq!(limit_for("https://generativelanguage.googleapis.com/v1beta/openai"), CLOUD);
         assert_eq!(limit_for("http://localhost:11434/v1"), LOCAL);
         assert_eq!(limit_for("http://127.0.0.1:1234/v1"), LOCAL);
+    }
+
+    #[test]
+    fn busy_answers_are_retried_twice() {
+        assert_eq!(busy_retry(503, 0), Some(Duration::from_secs(1)));
+        assert_eq!(busy_retry(500, 1), Some(Duration::from_secs(3)));
+        assert_eq!(busy_retry(529, 1), Some(Duration::from_secs(3)));
+        assert_eq!(busy_retry(503, 2), None, "gives up after two retries");
+        assert_eq!(busy_retry(501, 0), None, "not implemented won't get better");
+        assert_eq!(busy_retry(429, 0), None);
+        assert_eq!(busy_retry(400, 0), None);
     }
 
     #[test]

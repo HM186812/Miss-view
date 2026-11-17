@@ -90,6 +90,8 @@ export interface Reply {
   spoken: boolean;
   /** Extra note for the user (stopped, tools unavailable, step limit). */
   notice: string | null;
+  /** Failed after something was already said or done; show with errorText. */
+  error: unknown | null;
 }
 
 export const brain = {
@@ -174,7 +176,7 @@ export function errorText(e: unknown): string {
     case "timeout":
       return `AI ບໍ່ຕອບພາຍໃນ ${d} ວິນາທີ ⏳ ເຊີບເວີອາດຫຍຸ້ງ: ລອງໃໝ່ ຫຼື ປ່ຽນ model ໃນໜ້າຕັ້ງຄ່າ`;
     case "server_busy":
-      return "ເຊີບເວີ AI ຫຍຸ້ງຢູ່ ⏳ ລອງໃໝ່ອີກເທື່ອເດີ້";
+      return `ເຊີບເວີ AI ຫຍຸ້ງຢູ່${d ? ` (${d})` : ""} ⏳ ລໍຈັກໜ່ອຍແລ້ວຖາມໃໝ່ ຫຼື ປ່ຽນ model ໃນໜ້າຕັ້ງຄ່າ`;
     case "images_unsupported":
       return "model ນີ້ເບິ່ງຮູບບໍ່ໄດ້ 🖼️ ລອງ model ທີ່ເຫັນຮູບ (ເຊັ່ນ gemma3, Claude)";
     case "tools_unsupported":
