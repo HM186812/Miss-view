@@ -5,6 +5,9 @@
   --np-bg: #121318;
   --np-text: #f1f1f4;
   --np-dim: #8b8c97;
+  /* LED rim: neon green into her jacket's green (sampled from idle.png). */
+  --np-green: #5cff6e;
+  --np-jacket: #408020;
 
   position: relative;
   z-index: 1;
@@ -19,13 +22,13 @@
   color: var(--np-text);
   border: 1.5px solid transparent;
   border-radius: 14px;
-  /* Pink → cyan rim, drawn as a border-box gradient behind the dark fill. */
+  /* Green LED rim, drawn as a border-box gradient behind the dark fill. */
   background:
     linear-gradient(var(--np-bg), var(--np-bg)) padding-box,
-    linear-gradient(120deg, var(--np-pink), #8a5cff 50%, var(--np-cyan)) border-box;
+    linear-gradient(120deg, var(--np-green), var(--np-jacket) 50%, var(--np-green)) border-box;
   box-shadow:
-    -2px 2px 14px rgb(255 61 139 / 0.28),
-    2px -2px 14px rgb(53 224 232 / 0.22),
+    -2px 2px 14px rgb(92 255 110 / 0.3),
+    2px -2px 14px rgb(64 128 32 / 0.35),
     0 10px 24px rgb(0 0 0 / 0.45);
   font-family: "IBM Plex Sans Condensed", "Noto Sans Lao", system-ui, sans-serif;
   animation: np-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -201,7 +204,8 @@
   outline-offset: 2px;
 }
 
-/* Music notes floating around her while she listens on the card. */
+/* Music notes floating around her while she listens on the card or dances.
+   Green like the card's LED (this is her window, so no --np-* here). */
 .music-notes {
   position: absolute;
   inset: 0;
@@ -209,8 +213,8 @@
 }
 .music-notes svg {
   position: absolute;
-  color: var(--np-pink, #ff3d8b);
-  filter: drop-shadow(1px 0 0 #35e0e8);
+  color: #5cff6e;
+  filter: drop-shadow(1px 0 0 #408020) drop-shadow(0 0 4px rgb(92 255 110 / 0.55));
   opacity: 0;
   animation: note-float 2.8s ease-out infinite;
 }
