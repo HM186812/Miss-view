@@ -351,14 +351,16 @@ export function useCompanion(speed = 1, size = 1, music = false) {
             k.seekPending = false;
             void seekLedge();
           }
-          if (!k.frozen && now >= k.until) {
+          if (k.state === "enter" && now >= k.until) {
+            // Through the door: back to her normal pose even when frozen
+            // (quiet mode, chat open), or she'd keep the walking pose.
+            enter("idle");
+          } else if (!k.frozen && now >= k.until) {
             if (k.ledge?.kind === "player" && musicRef.current) {
               k.until = now + 60_000; // listening on the player: stay
             } else if (k.ledge) {
               k.ledge = null; // done sitting up there: hop down
               enter("fall");
-            } else if (k.state === "enter") {
-              enter("idle");
             } else if (k.state !== "exit") {
               enter(musicRef.current ? "music" : pickNext(k.state, new Date().getHours()));
             }

@@ -59,6 +59,21 @@ fn toggle_main(app: &AppHandle) {
     }
 }
 
+/// Quit from the tray: she walks into her door first (the page then calls
+/// quit_app). Hidden, or the page doesn't answer: quit right away / soon.
+fn quit_with_door(app: &AppHandle) {
+    let visible = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
+    if !visible || app.emit_to("main", "char-quit", ()).is_err() {
+        app.exit(0);
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(3000));
+        app.exit(0);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -208,7 +223,7 @@ pub fn run() {
                             eprintln!("quiet mode: {e}");
                         }
                     }
-                    "quit" => app.exit(0),
+                    "quit" => quit_with_door(app),
                     "hush" => tools::stop(app),
                     id => {
                         // chat and poses are handled by the character window.

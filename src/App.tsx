@@ -143,13 +143,20 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [track?.playing]);
 
-  // Hide/show from the tray: into the door, and back out.
+  /** She walks into her door, then `done` runs (hide the window or quit). */
+  const leave = useCallback(
+    (done: () => void) => {
+      const played = force("exit");
+      window.setTimeout(done, played ? EXIT_MS : 0);
+    },
+    [force],
+  );
+
+  // Hide/show/quit from the tray: into the door, and back out.
   useEffect(() => {
     const offs = [
-      listen("char-exit", () => {
-        const played = force("exit");
-        window.setTimeout(() => getCurrentWindow().hide(), played ? EXIT_MS : 0);
-      }),
+      listen("char-exit", () => leave(() => getCurrentWindow().hide())),
+      listen("char-quit", () => leave(() => invoke("quit_app"))),
       listen("char-enter", () => {
         force("enter");
       }),
@@ -157,7 +164,7 @@ function App() {
     return () => {
       offs.forEach((p) => p.then((f) => f()));
     };
-  }, [force]);
+  }, [force, leave]);
 
   useEffect(() => {
     const off = listen<string>("tray-action", ({ payload }) => {
@@ -226,13 +233,11 @@ function App() {
       case "stop":
         tools.stop();
         break;
-      case "hide": {
-        const played = force("exit");
-        window.setTimeout(() => getCurrentWindow().hide(), played ? EXIT_MS : 0);
+      case "hide":
+        leave(() => getCurrentWindow().hide());
         break;
-      }
       case "quit":
-        invoke("quit_app");
+        leave(() => invoke("quit_app"));
         break;
     }
   };
