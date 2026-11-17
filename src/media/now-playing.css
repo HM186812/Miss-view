@@ -1,6 +1,5 @@
 /* Dark neon player card at the bottom of her window; she sits on its top edge. */
 .now-playing {
-  --np-pink: #ff3d8b;
   --np-cyan: #35e0e8;
   --np-bg: #121318;
   --np-text: #f1f1f4;
@@ -113,7 +112,7 @@
   background: rgb(255 255 255 / 0.08);
 }
 
-/* Seek bar: pink fill up to the white thumb. */
+/* Seek bar: green fill up to the white thumb. */
 .np-seek {
   appearance: none;
   width: 100%;
@@ -128,7 +127,7 @@
 .np-seek::-webkit-slider-runnable-track {
   height: 3px;
   border-radius: 2px;
-  background: linear-gradient(90deg, var(--np-pink), #ff7ab8) 0 / var(--pct, 0%) 100% no-repeat, #3a3b45;
+  background: linear-gradient(90deg, var(--np-jacket), var(--np-green)) 0 / var(--pct, 0%) 100% no-repeat, #3a3b45;
 }
 .np-seek::-webkit-slider-thumb {
   appearance: none;
@@ -138,8 +137,8 @@
   border-radius: 50%;
   background: #fff;
   box-shadow:
-    0 0 0 3px rgb(255 61 139 / 0.45),
-    0 0 10px rgb(255 61 139 / 0.6);
+    0 0 0 3px rgb(92 255 110 / 0.45),
+    0 0 10px rgb(92 255 110 / 0.6);
   transition: transform 120ms ease;
 }
 .np-seek:hover::-webkit-slider-thumb {
@@ -180,27 +179,27 @@
   opacity: 0.3;
   cursor: default;
 }
-/* Play/pause: white disc with a pink/cyan split edge. */
+/* Play/pause: white disc with a green split edge (neon / jacket). */
 .np-controls .np-play {
   width: 40px;
   height: 40px;
   background: #fff;
   color: #121318;
   box-shadow:
-    -2px 0 0 var(--np-pink),
-    2px 0 0 var(--np-cyan),
-    0 0 14px rgb(255 61 139 / 0.35);
+    -2px 0 0 var(--np-green),
+    2px 0 0 var(--np-jacket),
+    0 0 14px rgb(92 255 110 / 0.35);
 }
 .np-controls .np-play:hover:not(:disabled) {
   background: #fff;
   box-shadow:
-    -3px 0 0 var(--np-pink),
-    3px 0 0 var(--np-cyan),
-    0 0 18px rgb(53 224 232 / 0.45);
+    -3px 0 0 var(--np-green),
+    3px 0 0 var(--np-jacket),
+    0 0 18px rgb(92 255 110 / 0.5);
 }
 .now-playing button:focus-visible,
 .np-seek:focus-visible {
-  outline: 2px solid var(--np-cyan);
+  outline: 2px solid var(--np-green);
   outline-offset: 2px;
 }
 
