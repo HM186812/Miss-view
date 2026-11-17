@@ -76,6 +76,17 @@ fn message_json(m: &Msg) -> Value {
     }
 }
 
+/// `output_config.effort` errors on Haiku 4.5, Sonnet 4.5 and older models.
+fn takes_effort(model: &str) -> bool {
+    !["claude-3", "haiku-4", "sonnet-4-5", "sonnet-4-0", "opus-4-0", "opus-4-1"].iter().any(|old| model.contains(old))
+}
+
+/// Server-side refusal fallbacks exist on the Fable / Mythos 5 family,
+/// Claude Opus 5 / 5.5 and Claude Sonnet 5.5 (not Haiku, not older models).
+fn takes_fallbacks(model: &str) -> bool {
+    ["claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-sonnet-5-5"].iter().any(|m| model.starts_with(m))
+}
+
 fn request_body(model: &str, req: &ChatRequest) -> Value {
     // Cache breakpoints after the stable block and after the memory block, so
     // the unchanging prefix is reused even when memories/summary change.
@@ -99,10 +110,16 @@ fn request_body(model: &str, req: &ChatRequest) -> Value {
         "stream": true,
         "system": system,
         "messages": messages,
-        // Short chatty replies: low effort keeps them quick and cheap.
-        "output_config": { "effort": "low" },
-        "fallbacks": "default",
     });
+    if takes_effort(model) {
+        // Chat replies are short: low effort keeps them quick and cheap. Work
+        // with tools (several steps on the computer) gets medium.
+        body["output_config"] = json!({ "effort": if req.tools.is_empty() { "low" } else { "medium" } });
+    }
+    if takes_fallbacks(model) {
+        // On a policy decline, the API re-runs the request on a fallback model.
+        body["fallbacks"] = json!("default");
+    }
     if !req.tools.is_empty() {
         body["tools"] = req
             .tools
@@ -362,6 +379,31 @@ mod tests {
         assert_eq!(b["tools"][0]["eager_input_streaming"], true);
         assert!(b.get("temperature").is_none());
         assert!(b.get("tool_choice").is_none());
+        // Current models reject an explicit thinking config other than adaptive: send none.
+        assert!(b.get("thinking").is_none());
+    }
+
+    #[test]
+    fn effort_and_fallbacks_only_where_the_model_takes_them() {
+        let with_tools = req(vec![Msg::new(Role::User, "open youtube")]);
+        let mut chat_only = req(vec![Msg::new(Role::User, "hi")]);
+        chat_only.tools.clear();
+
+        let b = request_body("claude-opus-5-5", &with_tools);
+        assert_eq!(b["output_config"]["effort"], "medium", "tool work gets medium");
+        assert_eq!(b["fallbacks"], "default");
+        assert_eq!(request_body("claude-opus-5-5", &chat_only)["output_config"]["effort"], "low");
+
+        for m in ["claude-sonnet-5-5", "claude-fable-5-2", "claude-opus-5"] {
+            assert_eq!(request_body(m, &with_tools)["fallbacks"], "default", "{m}");
+        }
+        for m in ["claude-haiku-5-5", "claude-sonnet-5", "claude-opus-4-8", "claude-haiku-4-5"] {
+            assert!(request_body(m, &with_tools).get("fallbacks").is_none(), "{m}: no server-side fallback");
+        }
+        for m in ["claude-haiku-4-5", "claude-sonnet-4-5"] {
+            assert!(request_body(m, &with_tools).get("output_config").is_none(), "{m}: effort errors");
+        }
+        assert!(request_body("claude-haiku-5-5", &with_tools).get("output_config").is_some());
     }
 
     fn run(events: &[&str]) -> (Turn, String) {

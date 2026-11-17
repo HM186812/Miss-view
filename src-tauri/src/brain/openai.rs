@@ -216,6 +216,47 @@ impl CallBuilder {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct BodyOpts {
+    /// Send max_completion_tokens instead of max_tokens.
+    completion_tokens: bool,
+    stream_options: bool,
+}
+
+fn is_openai(base_url: &str) -> bool {
+    base_url.contains("api.openai.com")
+}
+
+fn request_body(model: &str, req: &ChatRequest, o: BodyOpts) -> Value {
+    let mut body = json!({ "model": model, "messages": messages_json(req), "stream": true });
+    body[if o.completion_tokens { "max_completion_tokens" } else { "max_tokens" }] = json!(req.max_tokens);
+    if o.stream_options {
+        // Ask for token counts in the last chunk.
+        body["stream_options"] = json!({ "include_usage": true });
+    }
+    if !req.tools.is_empty() {
+        body["tools"] = json!(tools_json(&req.tools));
+    }
+    body
+}
+
+/// A 400 that names a field this server rejects: the options to retry with,
+/// or None. Each switch happens at most once, so this always ends.
+fn retry_without(status: u16, body: &str, o: BodyOpts) -> Option<BodyOpts> {
+    if status != 400 {
+        return None;
+    }
+    let lower = body.to_lowercase();
+    let rejected = ["unsupported", "not supported", "unrecognized", "unknown", "invalid"].iter().any(|w| lower.contains(w));
+    if !o.completion_tokens && lower.contains("max_tokens") && lower.contains("max_completion_tokens") {
+        return Some(BodyOpts { completion_tokens: true, ..o });
+    }
+    if o.stream_options && lower.contains("stream_options") && rejected {
+        return Some(BodyOpts { stream_options: false, ..o });
+    }
+    None
+}
+
 #[async_trait::async_trait]
 impl Provider for OpenAiCompat {
     async fn chat(
@@ -223,34 +264,30 @@ impl Provider for OpenAiCompat {
         req: ChatRequest,
         on_chunk: &(dyn Fn(String) + Send + Sync),
     ) -> anyhow::Result<ChatReply> {
-        let mut body = json!({
-            "model": self.model,
-            "messages": messages_json(&req),
-            "max_tokens": req.max_tokens,
-            "stream": true,
-            // Ask for token counts in the last chunk.
-            "stream_options": { "include_usage": true },
-        });
-        if !req.tools.is_empty() {
-            body["tools"] = json!(tools_json(&req.tools));
-        }
-
-        let mut http = self
-            .http
-            .post(endpoint(&self.base_url, "chat/completions"))
-            .json(&body);
-        if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
-            http = http.bearer_auth(key);
-        }
+        // OpenAI itself wants max_completion_tokens (newer GPT models reject
+        // max_tokens); other servers take max_tokens. If a server rejects either
+        // that or stream_options, send once more the way it accepts.
+        let mut body_opts = BodyOpts { completion_tokens: is_openai(&self.base_url), stream_options: true };
         let limit = super::wait::limit_for(&self.base_url);
-        let resp = super::wait::within(limit, http.send())
-            .await?
-            .map_err(|e| from_transport(&e, &self.base_url))?;
-        let status = resp.status();
-        if !status.is_success() {
+        let resp = loop {
+            let body = request_body(&self.model, &req, body_opts);
+            let mut http = self.http.post(endpoint(&self.base_url, "chat/completions")).json(&body);
+            if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
+                http = http.bearer_auth(key);
+            }
+            let resp = super::wait::within(limit, http.send())
+                .await?
+                .map_err(|e| from_transport(&e, &self.base_url))?;
+            let status = resp.status();
+            if status.is_success() {
+                break resp;
+            }
             let text = resp.text().await.unwrap_or_default();
-            return Err(from_status(status.as_u16(), &text, &self.model).into());
-        }
+            match retry_without(status.as_u16(), &text, body_opts) {
+                Some(next) => body_opts = next,
+                None => return Err(from_status(status.as_u16(), &text, &self.model).into()),
+            }
+        };
 
         let limits = usage::from_headers(resp.headers());
         let mut parser = SseParser::default();
@@ -376,6 +413,32 @@ mod tests {
         assert_eq!(calls[0].input.as_ref().unwrap()["url"], "https://youtube.com");
         assert_eq!(calls[1].id, "c2");
         assert_eq!(calls[1].input.as_ref().unwrap(), &json!({}));
+    }
+
+    #[test]
+    fn openai_gets_max_completion_tokens_others_max_tokens() {
+        let req = ChatRequest { system_stable: "S".into(), system_memory: String::new(), messages: vec![Msg::new(Role::User, "hi")], max_tokens: 900, tools: Vec::new() };
+        let openai = request_body("gpt-x", &req, BodyOpts { completion_tokens: is_openai("https://api.openai.com/v1"), stream_options: true });
+        assert_eq!(openai["max_completion_tokens"], 900);
+        assert!(openai.get("max_tokens").is_none());
+        assert_eq!(openai["stream_options"]["include_usage"], true);
+        let local = request_body("qwen3", &req, BodyOpts { completion_tokens: is_openai("http://localhost:11434/v1"), stream_options: false });
+        assert_eq!(local["max_tokens"], 900);
+        assert!(local.get("stream_options").is_none() && local.get("tools").is_none());
+    }
+
+    #[test]
+    fn rejected_fields_are_retried_once_each() {
+        let start = BodyOpts { completion_tokens: false, stream_options: true };
+        // OpenAI's wording for newer models.
+        let e = r#"{"error":{"message":"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.","type":"invalid_request_error"}}"#;
+        let next = retry_without(400, e, start).unwrap();
+        assert!(next.completion_tokens && next.stream_options);
+        assert_eq!(retry_without(400, e, next), None, "no loop");
+        let e = r#"{"error":{"message":"Unrecognized request argument supplied: stream_options"}}"#;
+        assert_eq!(retry_without(400, e, start).unwrap(), BodyOpts { completion_tokens: false, stream_options: false });
+        assert_eq!(retry_without(401, e, start), None);
+        assert_eq!(retry_without(400, r#"{"error":{"message":"bad model"}}"#, start), None);
     }
 
     /// Gemini 3: whole calls with an id but no index, each with a
