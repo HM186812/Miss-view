@@ -166,6 +166,52 @@ fn real_ollama() {
     assert!(!clean.is_empty());
 }
 
+/// Gemini with the key stored in the keychain (never printed): model list,
+/// a plain chat, then a chat with every tool, like the app sends.
+/// `GEMINI_MODEL=gemini-2.5-flash cargo test --lib real_gemini -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_gemini() {
+    let key = super::secrets::get("gemini").expect("no Gemini key in the keychain");
+    let http = reqwest::Client::new();
+    let base = "https://generativelanguage.googleapis.com/v1beta/openai".to_string();
+    let model = std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-2.5-flash".into());
+    match tauri::async_runtime::block_on(super::gemini::list_models(&http, &key)) {
+        Ok(list) => println!("models ({}): {:?}", list.len(), list.iter().take(12).collect::<Vec<_>>()),
+        Err(e) => println!("model list error: {e:?}"),
+    }
+    // Raw reply, to see Google's own words.
+    let raw = tauri::async_runtime::block_on(async {
+        let r = http
+            .post(format!("{base}/chat/completions"))
+            .bearer_auth(&key)
+            .json(&serde_json::json!({ "model": model, "messages": [{ "role": "user", "content": "hi" }] }))
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.text().await.unwrap_or_default())
+    });
+    let flat = raw.1.split_whitespace().collect::<Vec<_>>().join(" ");
+    println!("raw non-stream: {} {}", raw.0, flat.chars().take(500).collect::<String>());
+    let p = OpenAiCompat { http, base_url: base, model: model.clone(), api_key: Some(key) };
+    let ask = |tools: Vec<crate::brain::ToolSpec>| ChatRequest {
+        system_stable: super::prompt::stable(super::personality::DEFAULT),
+        system_memory: String::new(),
+        messages: vec![Msg::new(Role::User, super::prompt::user_turn("ສະບາຍດີ", "Tuesday 17 November, 08:30", &[]))],
+        max_tokens: 400,
+        tools,
+    };
+    match tauri::async_runtime::block_on(p.chat(ask(Vec::new()), &|_| {})) {
+        Ok(r) => println!("plain chat OK ({model}): {:?}", r.text),
+        Err(e) => println!("plain chat ERROR: {:?} | {e}", classify(&e)),
+    }
+    let tools: Vec<_> = crate::tools::catalog::TOOLS.iter().map(crate::tools::catalog::Tool::spec).collect();
+    match tauri::async_runtime::block_on(p.chat(ask(tools), &|_| {})) {
+        Ok(r) => println!("chat with tools OK: {:?} calls={}", r.text, r.calls.len()),
+        Err(e) => println!("chat with tools ERROR: {:?} | {e}", classify(&e)),
+    }
+}
+
 /// Phase 6 check at the model level: a fresh conversation (as after a
 /// restart) with the name only in memories.md must answer "what's my name".
 /// `cargo test --lib real_memory_name -- --ignored --nocapture`

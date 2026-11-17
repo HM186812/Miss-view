@@ -46,7 +46,7 @@ export const PRESETS: Preset[] = [
     label: "Google Gemini (AI Studio)",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     needsKey: true,
-    modelHint: "ເອົາ key ຈາກ aistudio.google.com, ແລ້ວກົດ ↻",
+    modelHint: "ແນະນຳ: gemini-3.8-flash ຫຼື gemini-3-flash-preview",
   },
   {
     id: "nous",
@@ -163,6 +163,12 @@ export function errorText(e: unknown): string {
         : `${d} ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດ server ກ່ອນ ແລ້ວລອງໃໝ່`;
     case "model_not_found":
       return `ບໍ່ພົບ model "${d}" 🤔 ກວດຊື່ໃນໜ້າຕັ້ງຄ່າ (Ollama: ollama pull ${d || "<model>"})`;
+    case "model_retired": {
+      const [old, next] = (d ?? "").split("|");
+      return next
+        ? `Google ປິດ model "${old}" ໃຫ້ຜູ້ໃຊ້ໃໝ່ແລ້ວ 🪦 ປ່ຽນເປັນ ${next} ໃນໜ້າຕັ້ງຄ່າ`
+        : `model "${old}" ຖືກປິດແລ້ວ 🪦 ເລືອກ model ອື່ນໃນໜ້າຕັ້ງຄ່າ`;
+    }
     case "model_cant_chat":
       return `model "${d}" ໃຊ້ລົມບໍ່ໄດ້ 🙅 (ເປັນ model ແບບ Live, embedding ຫຼື ສ້າງຮູບ). ເລືອກ model ອື່ນໃນໜ້າຕັ້ງຄ່າ`;
     case "server_busy":
@@ -181,5 +187,5 @@ export function errorText(e: unknown): string {
 /** Errors that the settings panel can fix. */
 export function needsSettings(e: unknown): boolean {
   const k = errorKind(e);
-  return k === "not_configured" || k === "missing_key" || k === "bad_key" || k === "model_not_found" || k === "model_cant_chat";
+  return k === "not_configured" || k === "missing_key" || k === "bad_key" || k === "model_not_found" || k === "model_cant_chat" || k === "model_retired";
 }

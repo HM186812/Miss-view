@@ -26,6 +26,10 @@ pub enum BrainError {
     /// only speak WebSocket, embedding or image models). Detail: its name.
     #[error("model {0} can't be used for chat")]
     ModelCantChat(String),
+    /// The provider retired the model (for new users at least). Detail:
+    /// "old|suggested" — the suggestion is empty when none was given.
+    #[error("model retired: {0}")]
+    ModelRetired(String),
     #[error("provider is overloaded")]
     ServerBusy,
     #[error("the model declined to answer")]
@@ -86,6 +90,9 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
     match status {
         400 | 404 | 422 if is_tools_unsupported(&lower) => BrainError::ToolsUnsupported,
         400 | 404 if is_not_for_chat(&lower) => BrainError::ModelCantChat(model.to_string()),
+        400 | 404 | 410 if lower.contains("no longer available") || lower.contains("has been deprecated") || lower.contains("was retired") => {
+            BrainError::ModelRetired(format!("{model}|{}", suggested_model(body).unwrap_or_default()))
+        }
         400 | 422 if is_images_unsupported(&lower) => BrainError::ImagesUnsupported,
         401 | 403 => BrainError::BadKey,
         // Gemini answers a wrong or missing key with 400 ("Please pass a valid
@@ -107,6 +114,14 @@ pub fn from_status(status: u16, body: &str, model: &str) -> BrainError {
 fn is_images_unsupported(lower: &str) -> bool {
     (lower.contains("image") || lower.contains("vision") || lower.contains("multimodal"))
         && (lower.contains("not support") || lower.contains("unsupported") || lower.contains("does not accept"))
+}
+
+/// "…please … use models/gemini-3.8-flash …" → "gemini-3.8-flash".
+fn suggested_model(body: &str) -> Option<String> {
+    let i = body.find("use models/")? + "use models/".len();
+    let name: String = body[i..].chars().take_while(|c| c.is_ascii_alphanumeric() || "-._".contains(*c)).collect();
+    let name = name.trim_end_matches('.').to_string();
+    (!name.is_empty()).then_some(name)
 }
 
 fn is_not_for_chat(lower: &str) -> bool {
@@ -174,6 +189,15 @@ mod tests {
             BrainError::BadKey
         );
         assert_eq!(from_status(400, r#"{"error":{"message":"API key not valid. Please pass a valid API key."}}"#, "m"), BrainError::BadKey);
+        // The real reply for a retired Gemini model (seen with the user's key).
+        assert_eq!(
+            from_status(
+                404,
+                r#"[{"error":{"code":404,"message":"This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.","status":"NOT_FOUND"}}]"#,
+                "gemini-2.5-flash"
+            ),
+            BrainError::ModelRetired("gemini-2.5-flash|gemini-3.8-flash".into())
+        );
         // The real reply for a Gemini Live model (reported by the user).
         assert_eq!(
             from_status(
