@@ -79,13 +79,22 @@ body,
 .state-grabbed .pose { transform-origin: 72% 12%; animation: dangle 1.4s ease-in-out infinite; }
 .state-fall .pose,
 .state-jump .pose { transform-origin: 50% 50%; animation: s-flail 0.35s ease-in-out infinite; }
-/* Door scenes (door: character/door.css). She walks out of the dark doorway
-   to her spot, or from her spot back into it. Exit is drawn facing left, so
-   inside the mirrored .flip the doorway is at +55px. */
-.state-enter .pose { animation: s-enter 2.6s ease-in-out both; }
+/* Door scenes, from the drawn art (timings = ENTER_MS / EXIT_MS in states.ts).
+   Enter: the doorway with her in it (enter.png) fades in, then she steps down
+   out of it into her normal pose. Exit: her back (exit.png) goes up into the
+   doorway and fades into its dark. */
+.door-art {
+  position: absolute;
+  bottom: 0;
+  max-width: none;
+  pointer-events: none;
+  animation: art-enter 2.6s ease-in-out both;
+}
+.state-enter .sprite,
+.state-enter .shades { animation: her-enter 2.6s ease-in-out both; }
 .state-exit .pose { animation: s-exit 2.2s ease-in-out both; }
 /* No z-index here: a raised .flip covered the side buttons (it is 140 px
-   wide). DOM order already puts her in front of the door. */
+   wide). */
 .char .flip { position: relative; }
 
 @keyframes s-breathe { 50% { transform: scaleY(1.012); } }
@@ -104,19 +113,26 @@ body,
 @keyframes s-sleep { 50% { transform: scaleY(1.04); } }
 @keyframes s-swing { 50% { transform: rotate(-2.5deg); } }
 @keyframes s-flail { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
-@keyframes s-enter {
-  0%, 30% { opacity: 0; transform: translateX(-55px) scale(0.92); filter: brightness(0.35); }
-  40% { opacity: 1; transform: translateX(-55px) scale(0.92); filter: brightness(0.35); }
-  66%, 100% { opacity: 1; transform: none; filter: none; }
+@keyframes art-enter {
+  0% { opacity: 0; }
+  12%, 52% { opacity: 1; }
+  72%, 100% { opacity: 0; }
+}
+@keyframes her-enter {
+  0%, 50% { opacity: 0; transform: translateY(-20px); }
+  72%, 100% { opacity: 1; transform: none; }
 }
 @keyframes s-exit {
-  0%, 26% { opacity: 1; transform: none; filter: none; }
-  58% { opacity: 1; transform: translateX(55px) scale(0.92); filter: brightness(0.35); }
-  66%, 100% { opacity: 0; transform: translateX(55px) scale(0.92); filter: brightness(0.35); }
+  0% { opacity: 0; transform: none; filter: none; }
+  14%, 48% { opacity: 1; transform: none; filter: none; }
+  92%, 100% { opacity: 0; transform: translateY(-14px) scale(0.94); filter: brightness(0.35); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pose { animation: none !important; }
+  .pose,
+  .state-enter .sprite,
+  .state-enter .shades { animation: none !important; }
+  .door-art { display: none; }
 }
 
 @keyframes dangle { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }

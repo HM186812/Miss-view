@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CharMenu } from "./CharMenu";
-import { Door } from "./Door";
 import "./cues.css";
-import { sprites } from "./sprites";
+import { ENTER_ART, sprites } from "./sprites";
 import type { CharState } from "./states";
 
 interface Props {
@@ -51,9 +50,9 @@ export function Character(props: Props) {
   }, [state, poses]);
 
   const pose = poses[variant] ?? poses[0];
-  // A code-drawn stride while walking (also through her door), until real
-  // walking frames are drawn: then `frames` has several images and this is off.
-  const stride = (state === "walk" || state === "enter" || state === "exit") && pose.frames.length === 1;
+  // A code-drawn stride while walking, until real walking frames are drawn:
+  // then `frames` has several images and this is off.
+  const stride = state === "walk" && pose.frames.length === 1;
 
   useEffect(() => {
     setFrame(0);
@@ -133,11 +132,19 @@ export function Character(props: Props) {
         }
       }}
     >
-      {(state === "enter" || state === "exit") && <Door kind={state} />}
-      {/* The door is on her left: she walks out facing right, back in facing left. */}
-      <div className="flip" style={{ transform: `scaleX(${state === "enter" ? 1 : state === "exit" ? -1 : facing})` }}>
+      {/* Door scenes are drawn as they should face: never mirrored. */}
+      <div className="flip" style={{ transform: `scaleX(${state === "enter" || state === "exit" ? 1 : facing})` }}>
         <div className="pose" style={{ width: pose.w, height: pose.h }}>
             {props.notes && <MusicNotes />}
+            {state === "enter" && (
+              <img
+                className="door-art"
+                src={ENTER_ART.src}
+                alt=""
+                draggable={false}
+                style={{ left: ENTER_ART.left, width: ENTER_ART.w, height: ENTER_ART.h }}
+              />
+            )}
             {stride && (
               <div className="stride" aria-hidden>
                 <img className="leg leg-b" src={pose.frames[0]} alt="" draggable={false} />

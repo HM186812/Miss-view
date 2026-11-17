@@ -50,10 +50,19 @@ export const sprites: Record<CharState, Pose[]> = {
   grabbed: [FLOAT],
   fall: [FLOAT],
   jump: [FLOAT],
-  // Walking through her door (character/Door.tsx draws the door itself).
-  enter: [pose("walk", 45, 200)],
-  exit: [pose("walk", 45, 200)],
+  // Door scenes. Enter ends in her normal pose; the drawn doorway (ENTER_ART)
+  // shows over it first. Exit is her back, walking into the doorway.
+  enter: [IDLE],
+  exit: [pose("exit", 76, 200)],
 };
+
+/**
+ * She stands in the open doorway, hand on the knob (enter.png, 98×238). Laid
+ * over the idle pose, bottoms aligned: `left` centres her body (61.5 px into
+ * the art) on the idle pose (31.5 px). The door frame stands on the floor and
+ * she is 20 px up in the doorway, so she steps down as she comes out.
+ */
+export const ENTER_ART = { src: "/sprites/enter.png", w: 98, h: 238, left: 31.5 - 61.5 };
 
 /** Seat height of the perch pose, used to sink her window below the edge. */
 export const PERCH_SEAT = sprites.perch[0].seat ?? 0;

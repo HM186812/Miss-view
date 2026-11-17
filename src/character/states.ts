@@ -22,7 +22,7 @@ export type CharState =
   | "enter"
   | "exit";
 
-/** Door scenes: open, walk through, close (must match App.css / door.css). */
+/** Door scenes from the drawn art (must match art-enter / s-exit in App.css). */
 export const ENTER_MS = 2600;
 export const EXIT_MS = 2200;
 
