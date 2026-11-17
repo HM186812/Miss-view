@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CharMenu } from "./CharMenu";
 import { Door } from "./Door";
+import "./cues.css";
 import { sprites } from "./sprites";
 import type { CharState } from "./states";
 
@@ -12,8 +13,10 @@ interface Props {
   scale: number;
   /** Voice loudness says the mouth is open right now (talk state only). */
   mouthOpen: boolean;
-  /** Push-to-talk is held. */
+  /** Push-to-talk is held, or a call hears speech. */
   listening: boolean;
+  /** A message was sent and the reply hasn't started yet. */
+  thinking?: boolean;
   /** She is taking a screenshot (looking at the screen). */
   looking: boolean;
   handlers: React.HTMLAttributes<HTMLDivElement>;
@@ -48,6 +51,9 @@ export function Character(props: Props) {
   }, [state, poses]);
 
   const pose = poses[variant] ?? poses[0];
+  // A code-drawn stride while walking (also through her door), until real
+  // walking frames are drawn: then `frames` has several images and this is off.
+  const stride = (state === "walk" || state === "enter" || state === "exit") && pose.frames.length === 1;
 
   useEffect(() => {
     setFrame(0);
@@ -132,8 +138,15 @@ export function Character(props: Props) {
       <div className="flip" style={{ transform: `scaleX(${state === "enter" ? 1 : state === "exit" ? -1 : facing})` }}>
         <div className="pose" style={{ width: pose.w, height: pose.h }}>
             {props.notes && <MusicNotes />}
+            {stride && (
+              <div className="stride" aria-hidden>
+                <img className="leg leg-b" src={pose.frames[0]} alt="" draggable={false} />
+                <img className="leg leg-a" src={pose.frames[0]} alt="" draggable={false} />
+                <img className="body" src={pose.frames[0]} alt="" draggable={false} />
+              </div>
+            )}
             <img
-              className="sprite"
+              className={stride ? "sprite hit-only" : "sprite"}
               src={pose.frames[pose.lipSync ? (mouthOpen ? 1 : 0) : frame]}
               width={pose.w}
               height={pose.h}
@@ -158,7 +171,20 @@ export function Character(props: Props) {
             )}
           </div>
       </div>
-      {listening && <div className="ear" aria-label="listening">🎙</div>}
+      {listening && (
+        <svg className="listen-waves" width="22" height="26" viewBox="0 0 22 26" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" role="status" aria-label="ກຳລັງຟັງ">
+          <path d="M4 9.5a5 5 0 0 1 0 7" />
+          <path d="M9 6a10 10 0 0 1 0 14" />
+          <path d="M14 2.5a15 15 0 0 1 0 21" />
+        </svg>
+      )}
+      {props.thinking && !listening && (
+        <div className="think" role="status" aria-label="ກຳລັງຄິດ">
+          <span />
+          <span />
+          <span />
+        </div>
+      )}
       {looking && (
         <div className="eye-badge" role="status" aria-label="Miss Viwe is looking at your screen">
           👁 ກຳລັງເບິ່ງໜ້າຈໍ

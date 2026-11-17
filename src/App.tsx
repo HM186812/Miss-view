@@ -194,6 +194,8 @@ function App() {
 
   // Right-click menu.
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  // Between sending a message and the first words of the reply.
+  const [thinking, setThinking] = useState(false);
   const openMenu = useCallback((x: number, y: number) => {
     setMenuAt({ x, y });
     // Focused, so a click anywhere else (losing focus) closes it.
@@ -247,15 +249,24 @@ function App() {
       {call !== "off" && <CallBar state={call} />}
       {panel === "chat" && (
         <ChatPanel
-          onTalk={() => force("talk")}
-          onReplyDone={onReplyDone}
+          onTalk={() => {
+            setThinking(false);
+            force("talk");
+          }}
+          onReplyDone={(pose, spoken) => {
+            setThinking(false);
+            onReplyDone(pose, spoken);
+          }}
           onOpenSettings={() => appSettings.open("brain")}
           onClose={() => show("none")}
           voiceInput={voiceInput}
           voiceNotice={voiceNotice}
           phase={v.phase}
           steps={activity.steps}
-          onSendStart={activity.clearSteps}
+          onSendStart={() => {
+            activity.clearSteps();
+            setThinking(true);
+          }}
         />
       )}
       <Character
@@ -264,7 +275,8 @@ function App() {
         chip={look?.character.sunglasses ?? false}
         scale={look?.character.scale ?? 1}
         mouthOpen={state === "talk" && v.level > MOUTH_OPEN_LEVEL}
-        listening={v.phase === "listening"}
+        listening={v.phase === "listening" || call === "hearing"}
+        thinking={thinking}
         looking={activity.looking}
         handlers={handlers}
         chatOpen={panel === "chat"}

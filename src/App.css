@@ -64,16 +64,7 @@ body,
   pointer-events: none;
 }
 /* Push-to-talk is held */
-.ear {
-  position: absolute;
-  top: 18px;
-  right: 10px;
-  font-size: 18px;
-  animation: pulse 1s ease-in-out infinite;
-  pointer-events: none;
-}
 
-@keyframes pulse { 50% { transform: scale(1.18); opacity: 0.7; } }
 /* Motion for the artwork, per state. */
 .state-idle .pose { animation: s-breathe 3.2s ease-in-out infinite; }
 .state-talk .pose { animation: s-talk 0.32s ease-in-out infinite; }
@@ -331,3 +322,4 @@ body,
   opacity: 0.6;
   white-space: nowrap;
 }
+@keyframes pulse { 50% { transform: scale(1.18); opacity: 0.7; } }
