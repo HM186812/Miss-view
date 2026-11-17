@@ -211,15 +211,20 @@ fn shortcuts(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Best Start-menu shortcut for `name`: exact title first, then a prefix, then
-/// a substring; uninstallers and help links never win.
+/// Best Start-menu shortcut for `name`: exact title first, then "Vendor Name"
+/// (title ends with the word, so "chrome" opens Google Chrome, not Chrome Remote
+/// Desktop), then a prefix, then a substring; uninstallers and help links never win.
 pub fn best_shortcut(name: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
     let want = name.trim().to_lowercase();
     let stem = |p: &PathBuf| p.file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     let junk = |s: &str| ["uninstall", "help", "readme", "website", "release notes"].iter().any(|j| s.contains(j));
     let pool: Vec<&PathBuf> = candidates.iter().filter(|p| !junk(&stem(p))).collect();
     let pick = |f: &dyn Fn(&str) -> bool| pool.iter().filter(|p| f(&stem(p))).min_by_key(|p| stem(p).len()).map(|p| (*p).clone());
-    pick(&|s| s == want).or_else(|| pick(&|s| s.starts_with(&want))).or_else(|| pick(&|s| s.contains(&want)))
+    let suffix = format!(" {want}");
+    pick(&|s| s == want)
+        .or_else(|| pick(&|s| s.ends_with(&suffix)))
+        .or_else(|| pick(&|s| s.starts_with(&want)))
+        .or_else(|| pick(&|s| s.contains(&want)))
 }
 
 fn open_app(app: &AppHandle, name: &str) -> Result<Output, String> {
@@ -353,14 +358,27 @@ mod tests {
 
     #[test]
     fn shortcut_matching_prefers_exact_and_skips_uninstallers() {
-        let c: Vec<PathBuf> = ["Spotify.lnk", "Uninstall Spotify.lnk", "Google Chrome.lnk", "Chrome Remote Desktop.lnk", "Notepad++.lnk"]
-            .iter()
-            .map(PathBuf::from)
-            .collect();
+        let c: Vec<PathBuf> = [
+            "Spotify.lnk",
+            "Uninstall Spotify.lnk",
+            "Google Chrome.lnk",
+            "Chrome Remote Desktop.lnk",
+            "Notepad++.lnk",
+            "WordPad.lnk",
+            "Microsoft Word.lnk",
+            "Remote Desktop Connection.lnk",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
         let name = |q| best_shortcut(q, &c).map(|p| p.to_string_lossy().into_owned());
         assert_eq!(name("spotify").as_deref(), Some("Spotify.lnk"));
-        assert_eq!(name("Chrome").as_deref(), Some("Chrome Remote Desktop.lnk")); // prefix beats substring
-        assert_eq!(name("google").as_deref(), Some("Google Chrome.lnk"));
+        // Seen in the tool log: "Chrome" opened Chrome Remote Desktop.
+        assert_eq!(name("Chrome").as_deref(), Some("Google Chrome.lnk"));
+        assert_eq!(name("word").as_deref(), Some("Microsoft Word.lnk"));
+        assert_eq!(name("google").as_deref(), Some("Google Chrome.lnk")); // prefix
+        assert_eq!(name("remote").as_deref(), Some("Remote Desktop Connection.lnk"));
+        assert_eq!(name("notepad").as_deref(), Some("Notepad++.lnk"));
         assert_eq!(name("zoom"), None);
     }
 
