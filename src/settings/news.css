@@ -35,18 +35,31 @@
   white-space: nowrap;
   font-size: 11px;
 }
-.news .feed-list select {
+/* As specific as settings.css's "select { width: 100% }", which otherwise
+   stretched the topic picker over the feed name. */
+.settings-window .news .feed-list select {
   width: auto;
   flex: none;
 }
+.news .feed-list .text-btn {
+  flex: none;
+}
+.settings-window .news .feed-add input {
+  min-width: 0;
+}
+/* Two lines: name + link, then topic + buttons (one line cut the name's
+   placeholder off at the 480 px content width). */
 .news .feed-add {
   display: grid;
-  grid-template-columns: 1fr 2fr auto auto auto;
+  grid-template-columns: 1fr 1fr auto auto;
+  grid-template-areas:
+    "name url url url"
+    "topic . test add";
   gap: 6px;
   align-items: center;
 }
-@media (max-width: 600px) {
-  .news .feed-add {
-    grid-template-columns: 1fr 1fr;
-  }
-}
+.news .feed-add .fa-name { grid-area: name; }
+.news .feed-add .fa-url { grid-area: url; }
+.news .feed-add .fa-topic { grid-area: topic; }
+.news .feed-add .fa-test { grid-area: test; }
+.news .feed-add .fa-add { grid-area: add; }

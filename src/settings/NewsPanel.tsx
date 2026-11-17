@@ -109,8 +109,9 @@ export function NewsPanel() {
       </ul>
 
       <form className="feed-add" onSubmit={add}>
-        <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="ຊື່ (ບໍ່ໃສ່ກໍໄດ້)" aria-label="ຊື່ແຫຼ່ງຂ່າວ" />
+        <input className="fa-name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="ຊື່ (ບໍ່ໃສ່ກໍໄດ້)" aria-label="ຊື່ແຫຼ່ງຂ່າວ" />
         <input
+          className="fa-url"
           value={draft.url}
           onChange={(e) => setDraft({ ...draft, url: e.target.value })}
           placeholder="https://…/feed"
@@ -119,17 +120,17 @@ export function NewsPanel() {
           spellCheck={false}
           aria-label="ລິ້ງ RSS"
         />
-        <select value={draft.topic} onChange={(e) => setDraft({ ...draft, topic: e.target.value })} aria-label="ໝວດ">
+        <select className="fa-topic" value={draft.topic} onChange={(e) => setDraft({ ...draft, topic: e.target.value })} aria-label="ໝວດ">
           {TOPICS.map((t) => (
             <option key={t.id} value={t.id}>
               {topicLabel(t.id)}
             </option>
           ))}
         </select>
-        <button type="button" className="secondary" onClick={() => draft.url.trim() && test(draft.url.trim())} disabled={testing !== null}>
+        <button type="button" className="secondary fa-test" onClick={() => draft.url.trim() && test(draft.url.trim())} disabled={testing !== null}>
           ລອງ
         </button>
-        <button type="submit" className="primary">
+        <button type="submit" className="primary fa-add">
           ເພີ່ມ
         </button>
       </form>
