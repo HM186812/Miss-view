@@ -34,8 +34,13 @@ const cargo = readFileSync("src-tauri/Cargo.toml", "utf8").replace(/^version = "
 writeFileSync("src-tauri/Cargo.toml", cargo);
 console.log(`→ version ${version}`);
 
-// 2. Build and sign (the updater artifacts need the private key).
-sh("npm run tauri build", { TAURI_SIGNING_PRIVATE_KEY: KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "" });
+// 2. Build and sign. Updater artifacts (and so signing) are switched on only
+// here, through an extra config file, so a plain `npm run tauri build` works
+// without the private key.
+mkdirSync("release", { recursive: true });
+const extra = join("release", "updater.conf.json");
+writeFileSync(extra, JSON.stringify({ bundle: { createUpdaterArtifacts: true } }));
+sh(`npm run tauri build -- --config ${extra}`, { TAURI_SIGNING_PRIVATE_KEY: KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "" });
 
 // 3. Collect the installer, its signature, and write latest.json.
 const nsis = "src-tauri/target/release/bundle/nsis";
