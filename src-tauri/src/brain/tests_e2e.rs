@@ -213,6 +213,59 @@ fn real_gemini() {
     }
 }
 
+/// Gemini, two rounds like the app: a tool call, then its result sent back.
+/// `GEMINI_MODEL=gemini-3-flash-preview cargo test --lib real_gemini_tools -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn real_gemini_tools() {
+    let key = super::secrets::get("gemini").expect("no Gemini key in the keychain");
+    let model = std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-3-flash-preview".into());
+    let p = OpenAiCompat {
+        http: reqwest::Client::new(),
+        base_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
+        model,
+        api_key: Some(key),
+    };
+    let tools: Vec<_> = crate::tools::catalog::TOOLS.iter().map(crate::tools::catalog::Tool::spec).collect();
+    let mut req = ChatRequest {
+        system_stable: super::prompt::stable(super::personality::DEFAULT),
+        system_memory: String::new(),
+        messages: vec![Msg::new(Role::User, super::prompt::user_turn("ເປີດ YouTube ໃຫ້ແດ່", "Tuesday 17 November, 09:40", &[]))],
+        max_tokens: 1500,
+        tools,
+    };
+    if std::env::var("SHOW_RAW").is_ok() {
+        // How Gemini lays out a streamed tool call (to see where the signature is).
+        let body = serde_json::json!({
+            "model": p.model, "stream": true,
+            "messages": [{ "role": "user", "content": "open youtube.com" }],
+            "tools": [{ "type": "function", "function": { "name": "open_website", "description": "Open a URL",
+                "parameters": { "type": "object", "properties": { "url": { "type": "string" } }, "required": ["url"] } } }]
+        });
+        let text = tauri::async_runtime::block_on(async {
+            p.http.post(format!("{}/chat/completions", p.base_url)).bearer_auth(p.api_key.as_deref().unwrap()).json(&body).send().await.unwrap().text().await.unwrap()
+        });
+        for line in text.lines().filter(|l| l.contains("tool_calls")) {
+            println!("RAW {}", line.chars().take(700).collect::<String>());
+        }
+    }
+    let r1 = tauri::async_runtime::block_on(p.chat(req.clone(), &|_| {})).unwrap();
+    println!("round 1: text={:?} calls={:?} raw={:?}", r1.text, r1.calls.iter().map(|c| &c.name).collect::<Vec<_>>(), r1.raw.as_ref().map(|v| v.to_string().chars().take(300).collect::<String>()));
+    let mut asst = Msg::new(Role::Assistant, r1.text.clone());
+    asst.calls = r1.calls.clone();
+    asst.raw = r1.raw.clone();
+    req.messages.push(asst);
+    let mut res = Msg::new(Role::User, "");
+    for c in &r1.calls {
+        res.results.push(crate::brain::ToolResult { call_id: c.id.clone(), text: "opened https://www.youtube.com/".into(), image: None, is_error: false });
+    }
+    req.messages.push(res);
+    match tauri::async_runtime::block_on(p.chat(req, &|_| {})) {
+        Ok(r) => println!("round 2 OK: {:?}", r.text),
+        Err(e) => println!("round 2 ERROR: {:?} | {e}", classify(&e)),
+    }
+}
+
 /// Phase 6 check at the model level: a fresh conversation (as after a
 /// restart) with the name only in memories.md must answer "what's my name".
 /// `cargo test --lib real_memory_name -- --ignored --nocapture`

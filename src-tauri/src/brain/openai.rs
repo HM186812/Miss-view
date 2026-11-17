@@ -22,10 +22,23 @@ pub fn endpoint(base_url: &str, path: &str) -> String {
 
 /// What one streamed chunk carries.
 #[derive(Default, Debug, PartialEq)]
+struct CallPiece {
+    /// Missing from some servers (Gemini sends whole calls, with an id).
+    index: Option<usize>,
+    /// Position in this chunk, when there is neither index nor id.
+    pos: usize,
+    id: Option<String>,
+    name: Option<String>,
+    args: String,
+    /// Provider data to send back with the call (Gemini: thought_signature).
+    extra: Option<Value>,
+}
+
+#[derive(Default, Debug, PartialEq)]
 struct Delta {
     text: Option<String>,
-    /// (index, id, name, argument fragment) per tool-call piece.
-    tools: Vec<(usize, Option<String>, Option<String>, String)>,
+    /// One per tool-call piece.
+    tools: Vec<CallPiece>,
     finish: Option<String>,
     usage: Option<Usage>,
 }
@@ -60,7 +73,7 @@ fn parse_chunk(data: &str, model: &str) -> Result<Delta, BrainError> {
     };
     if let Some(calls) = v.pointer("/choices/0/delta/tool_calls").and_then(Value::as_array) {
         for (i, c) in calls.iter().enumerate() {
-            let index = c.get("index").and_then(Value::as_u64).map_or(i, |n| n as usize);
+            let index = c.get("index").and_then(Value::as_u64).map(|n| n as usize);
             let id = c.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
             let name = c.pointer("/function/name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
             // Some servers send the arguments as an object instead of a string.
@@ -69,7 +82,8 @@ fn parse_chunk(data: &str, model: &str) -> Result<Delta, BrainError> {
                 Some(Value::Null) | None => String::new(),
                 Some(other) => other.to_string(),
             };
-            d.tools.push((index, id, name, args));
+            let extra = c.get("extra_content").filter(|e| !e.is_null()).cloned();
+            d.tools.push(CallPiece { index, pos: i, id, name, args, extra });
         }
     }
     Ok(d)
@@ -104,7 +118,12 @@ fn messages_json(req: &ChatRequest) -> Vec<Value> {
                             Ok(v) => v.to_string(),
                             Err(raw) => raw.clone(),
                         };
-                        json!({ "id": c.id, "type": "function", "function": { "name": c.name, "arguments": args } })
+                        let mut call = json!({ "id": c.id, "type": "function", "function": { "name": c.name, "arguments": args } });
+                        // Send back what the provider attached (Gemini 3 rejects calls without their thought_signature).
+                        if let Some(extra) = m.raw.as_ref().and_then(|r| r.pointer(&format!("/tool_extras/{}", c.id))) {
+                            call["extra_content"] = extra.clone();
+                        }
+                        call
                     })
                     .collect();
                 let content = if m.content.is_empty() { Value::Null } else { json!(m.content) };
@@ -146,15 +165,26 @@ fn push_user(out: &mut Vec<Value>, m: &Msg) {
 /// Collects streamed tool-call pieces by index.
 #[derive(Default)]
 struct CallBuilder {
-    calls: Vec<(String, String, String)>, // id, name, arguments
+    calls: Vec<(String, String, String, Option<Value>)>, // id, name, arguments, extra
 }
 
 impl CallBuilder {
-    fn push(&mut self, index: usize, id: Option<String>, name: Option<String>, args: &str) {
+    fn push(&mut self, p: CallPiece) {
+        // Which call this piece belongs to: its index; else its id (a new id = a
+        // new call); else the call being built.
+        let index = match (p.index, &p.id) {
+            (Some(i), _) => i,
+            (None, Some(id)) => self.calls.iter().position(|c| &c.0 == id).unwrap_or(self.calls.len()),
+            (None, None) => self.calls.len().saturating_sub(1).max(p.pos.min(self.calls.len())),
+        };
         while self.calls.len() <= index {
             self.calls.push(Default::default());
         }
+        let (id, name, args, extra) = (p.id, p.name, p.args.as_str(), p.extra);
         let c = &mut self.calls[index];
+        if extra.is_some() {
+            c.3 = extra;
+        }
         if let Some(id) = id {
             c.0 = id;
         }
@@ -164,20 +194,25 @@ impl CallBuilder {
         c.2.push_str(args);
     }
 
-    fn finish(self) -> Vec<ToolCall> {
-        self.calls
+    /// The calls, plus what to replay with them ({"tool_extras": {id: extra}}).
+    fn finish(self) -> (Vec<ToolCall>, Option<Value>) {
+        let mut extras = serde_json::Map::new();
+        let calls = self
+            .calls
             .into_iter()
             .enumerate()
             .filter(|(_, c)| !c.1.is_empty())
-            .map(|(i, (id, name, args))| {
-                let raw = if args.trim().is_empty() { "{}".to_string() } else { args };
-                ToolCall {
-                    id: if id.is_empty() { format!("call_{i}") } else { id },
-                    name,
-                    input: serde_json::from_str::<Value>(&raw).map_err(|_| raw),
+            .map(|(i, (id, name, args, extra))| {
+                let id = if id.is_empty() { format!("call_{i}") } else { id };
+                if let Some(e) = extra {
+                    extras.insert(id.clone(), e);
                 }
+                let raw = if args.trim().is_empty() { "{}".to_string() } else { args };
+                ToolCall { id, name, input: serde_json::from_str::<Value>(&raw).map_err(|_| raw) }
             })
-            .collect()
+            .collect();
+        let raw = (!extras.is_empty()).then(|| json!({ "tool_extras": extras }));
+        (calls, raw)
     }
 }
 
@@ -232,8 +267,8 @@ impl Provider for OpenAiCompat {
                 full.push_str(&text);
                 on_chunk(text);
             }
-            for (i, id, name, args) in d.tools {
-                calls.push(i, id, name, &args);
+            for p in d.tools {
+                calls.push(p);
             }
             if d.finish.as_deref() == Some("length") {
                 truncated = true;
@@ -253,7 +288,8 @@ impl Provider for OpenAiCompat {
                 handle(parse_chunk(&ev.data, &self.model)?);
             }
         }
-        Ok(ChatReply { text: full, calls: calls.finish(), raw: None, truncated, usage: used, limits })
+        let (calls, raw) = calls.finish();
+        Ok(ChatReply { text: full, calls, raw, truncated, usage: used, limits })
     }
 }
 
@@ -329,16 +365,45 @@ mod tests {
             r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"https://youtube.com\"}"}}]}}]}"#,
             r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"get_time","arguments":{}}}]},"finish_reason":"tool_calls"}]}"#,
         ] {
-            for (i, id, name, args) in parse_chunk(data, "m").unwrap().tools {
-                b.push(i, id, name, &args);
+            for p in parse_chunk(data, "m").unwrap().tools {
+                b.push(p);
             }
         }
-        let calls = b.finish();
+        let (calls, raw) = b.finish();
+        assert!(raw.is_none(), "nothing to replay for plain OpenAI calls");
         assert_eq!(calls.len(), 2);
         assert_eq!(calls[0].name, "open_website");
         assert_eq!(calls[0].input.as_ref().unwrap()["url"], "https://youtube.com");
         assert_eq!(calls[1].id, "c2");
         assert_eq!(calls[1].input.as_ref().unwrap(), &json!({}));
+    }
+
+    /// Gemini 3: whole calls with an id but no index, each with a
+    /// thought_signature that must come back on the next turn.
+    #[test]
+    fn gemini_calls_keep_their_signature_and_stay_apart() {
+        let mut b = CallBuilder::default();
+        for data in [
+            r#"{"choices":[{"delta":{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"SIG1"}},"function":{"arguments":"{\"url\":\"https://www.youtube.com\"}","name":"open_website"},"id":"call_a","type":"function"}]},"index":0}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"extra_content":{"google":{"thought_signature":"SIG2"}},"function":{"arguments":"{}","name":"get_time"},"id":"call_b","type":"function"}]},"index":0}]}"#,
+        ] {
+            for p in parse_chunk(data, "m").unwrap().tools {
+                b.push(p);
+            }
+        }
+        let (calls, raw) = b.finish();
+        assert_eq!(calls.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["open_website", "get_time"], "two calls, not one merged");
+        let raw = raw.expect("signatures kept");
+        assert_eq!(raw["tool_extras"]["call_a"]["google"]["thought_signature"], "SIG1");
+
+        // Replayed on the assistant turn of the next request.
+        let mut asst = Msg::new(Role::Assistant, "");
+        asst.calls = calls;
+        asst.raw = Some(raw);
+        let req = ChatRequest { system_stable: "S".into(), system_memory: String::new(), messages: vec![Msg::new(Role::User, "hi"), asst], max_tokens: 10, tools: Vec::new() };
+        let m = messages_json(&req);
+        assert_eq!(m[2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "SIG1");
+        assert_eq!(m[2]["tool_calls"][1]["extra_content"]["google"]["thought_signature"], "SIG2");
     }
 
     #[test]
