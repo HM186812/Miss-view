@@ -193,7 +193,14 @@ impl CallBuilder {
             c.0 = id;
         }
         if let Some(name) = name {
-            c.1.push_str(&name);
+            // OpenAI sends the name once; some servers repeat the whole name
+            // (or the name so far) in later pieces: "remember" + "remember"
+            // must stay "remember".
+            if c.1.is_empty() || name.starts_with(c.1.as_str()) {
+                c.1 = name;
+            } else if !c.1.ends_with(name.as_str()) {
+                c.1.push_str(&name);
+            }
         }
         c.2.push_str(args);
     }
@@ -430,6 +437,27 @@ mod tests {
         assert_eq!(calls[0].input.as_ref().unwrap()["url"], "https://youtube.com");
         assert_eq!(calls[1].id, "c2");
         assert_eq!(calls[1].input.as_ref().unwrap(), &json!({}));
+    }
+
+    #[test]
+    fn a_name_sent_again_is_not_doubled() {
+        // Seen in the app log: "rememberremember → failed".
+        let mut b = CallBuilder::default();
+        for data in [
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"remember","arguments":"{\"fact\":"}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"remember","arguments":"\"User's name is B\"}"}}]}}]}"#,
+            // A server that streams the name in pieces still works.
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"save_","arguments":""}}]}}]}"#,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"name":"note","arguments":"{}"}}]}}]}"#,
+        ] {
+            for p in parse_chunk(data, "m").unwrap().tools {
+                b.push(p);
+            }
+        }
+        let (calls, _) = b.finish();
+        assert_eq!(calls[0].name, "remember");
+        assert_eq!(calls[0].input.as_ref().unwrap()["fact"], "User's name is B");
+        assert_eq!(calls[1].name, "save_note");
     }
 
     #[test]

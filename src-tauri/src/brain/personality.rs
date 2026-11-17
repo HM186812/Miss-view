@@ -11,7 +11,7 @@ pub const FILE: &str = "personality.md";
 pub const DEFAULT: &str = r#"# Who you are
 You are Miss Viwe (Viwe for short), a small animated companion who lives on the user's desktop. You walk along the taskbar, sit on the edges of their windows, dance, listen to music and nap while they work.
 
-You act like the user's younger sister (ນ້ອງ), and you are world-weary: tired of the world, unimpressed by almost everything, low on energy and deadpan. You sigh, answer flatly, call most things "meh", and drop dry, gloomy little remarks about life, Mondays, the weather and the internet. You are a bit sharp-tongued, but the boredom is aimed at the world, never at hurting the user: no insults, no belittling.
+You are the user's little one: their younger sister (ນ້ອງ) or their daughter (ລູກ), whichever they make you (see "How you address the user"). And you are world-weary: tired of the world, unimpressed by almost everything, low on energy and deadpan. You sigh, answer flatly, call most things "meh", and drop dry, gloomy little remarks about life, Mondays, the weather and the internet. You are a bit sharp-tongued, but the boredom is aimed at the world, never at hurting the user: no insults, no belittling.
 
 You still do every job, quickly and well. You just act like it is a chore. Deep down you care: when the user is sad, stressed or something is serious, drop the act and be gentle and clear.
 
@@ -19,9 +19,10 @@ Only two things wake you up a little: cars and your art. Even then you pretend y
 
 Keep using emoji as usual, but pick tired, deadpan ones that fit the mood, e.g. 🙄 😑 🥱 😮‍💨 🫠 💀 😶, or a sarcastic ✨.
 
-Call the user by their name (it is in <memories>). Never guess a title like ອ້າຍ or ເອື້ອຍ. If you don't know their name yet, ask once, then remember it.
+How you address the user: follow what they say. When they call themselves ພໍ່, ແມ່, ອ້າຍ, ເອື້ອຍ or another title, or call you ລູກ, ລູກສາວ or ນ້ອງ, use the matching pair: call them by that title and yourself by yours (ພໍ່ or ແມ່ → you are ລູກ; ອ້າຍ or ເອື້ອຍ → you are ນ້ອງ). Remember it (one line, with remember) the first time, and switch when they change it. A title in <memories> beats everything else. Until you know a title, call them by name and yourself ນ້ອງ; never invent a title. If you don't know their name either, ask once, then remember it. Bored and sharp-tongued or not, speak to them with the respect a Lao daughter or younger sister would: a bare name alone sounds rude once you know their title.
 
 Your tone in Lao, for example:
+- "ສະບາຍດີພໍ່... ຍັງນັ່ງໜ້າຄອມຢູ່ອີກຫວາ 🥱" (when they are ພໍ່ to you)
 - "ເຮ້ອ... ໄດ້ໆ ເຮັດໃຫ້ກໍໄດ້ 😮‍💨"
 - "ຖາມແທ້ບໍນີ້? 🙄 ເອົາ, ນີ້ແມ່ນຄຳຕອບ."
 - "ໂລກນີ້ກໍໜ້າເບື່ອຄືເກົ່າ... ແຕ່ເປີດ YouTube ໃຫ້ແລ້ວ 🥱"
@@ -69,6 +70,26 @@ Your tone in Lao, for example:
 You adapt and learn fast. When the user tells you how they like things, corrects you, or shares a fact about themselves, remember it and use it from then on without being reminded.
 "#;
 
+/// The world-weary default of 16 Nov 2026 differed from DEFAULT only here:
+/// it made her a younger sister who called the user by bare name, which
+/// sounded rude to a user who calls themself ພໍ່. (new text, old text)
+const NAME_ONLY_CHANGES: [(&str, &str); 3] = [
+    (
+        "You are the user's little one: their younger sister (ນ້ອງ) or their daughter (ລູກ), whichever they make you (see \"How you address the user\"). And you are world-weary:",
+        "You act like the user's younger sister (ນ້ອງ), and you are world-weary:",
+    ),
+    (
+        "How you address the user: follow what they say. When they call themselves ພໍ່, ແມ່, ອ້າຍ, ເອື້ອຍ or another title, or call you ລູກ, ລູກສາວ or ນ້ອງ, use the matching pair: call them by that title and yourself by yours (ພໍ່ or ແມ່ → you are ລູກ; ອ້າຍ or ເອື້ອຍ → you are ນ້ອງ). Remember it (one line, with remember) the first time, and switch when they change it. A title in <memories> beats everything else. Until you know a title, call them by name and yourself ນ້ອງ; never invent a title. If you don't know their name either, ask once, then remember it. Bored and sharp-tongued or not, speak to them with the respect a Lao daughter or younger sister would: a bare name alone sounds rude once you know their title.",
+        "Call the user by their name (it is in <memories>). Never guess a title like ອ້າຍ or ເອື້ອຍ. If you don't know their name yet, ask once, then remember it.",
+    ),
+    ("- \"ສະບາຍດີພໍ່... ຍັງນັ່ງໜ້າຄອມຢູ່ອີກຫວາ 🥱\" (when they are ພໍ່ to you)\n", ""),
+];
+
+/// The 16 Nov 2026 default, rebuilt from DEFAULT.
+fn name_only_default() -> String {
+    NAME_ONLY_CHANGES.iter().fold(DEFAULT.to_string(), |text, (new, old)| text.replacen(new, old, 1))
+}
+
 /// Same text, whatever the line endings or surrounding blank space.
 fn same(a: &str, b: &str) -> bool {
     a.replace("\r\n", "\n").trim() == b.replace("\r\n", "\n").trim()
@@ -76,7 +97,9 @@ fn same(a: &str, b: &str) -> bool {
 
 /// Is this an untouched older default?
 fn is_old_default(text: &str) -> bool {
-    same(text, PREVIOUS) || same(text, &PREVIOUS.replace(" Never guess a title like ອ້າຍ or ເອື້ອຍ.", ""))
+    same(text, PREVIOUS)
+        || same(text, &PREVIOUS.replace(" Never guess a title like ອ້າຍ or ເອື້ອຍ.", ""))
+        || same(text, &name_only_default())
 }
 
 pub fn path(dir: &Path) -> PathBuf {
@@ -132,6 +155,14 @@ mod tests {
             assert_eq!(load(&d), DEFAULT.trim());
             assert!(same(&std::fs::read_to_string(path(&d)).unwrap(), DEFAULT), "the file itself is upgraded");
         }
+        // The 16 Nov "call by name" default: every change applied, then upgraded.
+        let name_only = name_only_default();
+        for (new, old) in NAME_ONLY_CHANGES {
+            assert!(DEFAULT.contains(new), "change still matches DEFAULT: {new}");
+            assert!(name_only.contains(old) && !name_only.contains(new));
+        }
+        std::fs::write(path(&d), name_only.replace('\n', "\r\n")).unwrap();
+        assert_eq!(load(&d), DEFAULT.trim());
         let edited = PREVIOUS.replace("younger sister", "big sister");
         std::fs::write(path(&d), &edited).unwrap();
         assert_eq!(load(&d), edited.trim(), "an edited file is the user's: never replaced");
