@@ -15,6 +15,7 @@ pub mod prompt;
 pub mod secrets;
 pub mod sse;
 pub mod usage;
+pub mod wait;
 #[cfg(test)]
 mod tests_e2e;
 

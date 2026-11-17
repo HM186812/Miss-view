@@ -171,6 +171,8 @@ export function errorText(e: unknown): string {
     }
     case "model_cant_chat":
       return `model "${d}" ໃຊ້ລົມບໍ່ໄດ້ 🙅 (ເປັນ model ແບບ Live, embedding ຫຼື ສ້າງຮູບ). ເລືອກ model ອື່ນໃນໜ້າຕັ້ງຄ່າ`;
+    case "timeout":
+      return `AI ບໍ່ຕອບພາຍໃນ ${d} ວິນາທີ ⏳ ເຊີບເວີອາດຫຍຸ້ງ: ລອງໃໝ່ ຫຼື ປ່ຽນ model ໃນໜ້າຕັ້ງຄ່າ`;
     case "server_busy":
       return "ເຊີບເວີ AI ຫຍຸ້ງຢູ່ ⏳ ລອງໃໝ່ອີກເທື່ອເດີ້";
     case "images_unsupported":

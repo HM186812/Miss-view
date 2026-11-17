@@ -207,9 +207,9 @@ impl Provider for OpenAiCompat {
         if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
             http = http.bearer_auth(key);
         }
-        let resp = http
-            .send()
-            .await
+        let limit = super::wait::limit_for(&self.base_url);
+        let resp = super::wait::within(limit, http.send())
+            .await?
             .map_err(|e| from_transport(&e, &self.base_url))?;
         let status = resp.status();
         if !status.is_success() {
@@ -239,7 +239,7 @@ impl Provider for OpenAiCompat {
                 truncated = true;
             }
         };
-        'outer: while let Some(bytes) = stream.next().await {
+        'outer: while let Some(bytes) = super::wait::within(limit, stream.next()).await? {
             let bytes = bytes.map_err(|e| from_transport(&e, &self.base_url))?;
             for ev in parser.push(&bytes) {
                 if ev.data.trim() == "[DONE]" {

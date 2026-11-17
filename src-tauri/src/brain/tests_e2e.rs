@@ -184,11 +184,12 @@ fn real_gemini() {
     let raw = tauri::async_runtime::block_on(async {
         let r = http
             .post(format!("{base}/chat/completions"))
+            .timeout(std::time::Duration::from_secs(70))
             .bearer_auth(&key)
             .json(&serde_json::json!({ "model": model, "messages": [{ "role": "user", "content": "hi" }] }))
             .send()
-            .await
-            .unwrap();
+            .await;
+        let Ok(r) = r else { return (0, "no answer within 70 s".to_string()) };
         (r.status().as_u16(), r.text().await.unwrap_or_default())
     });
     let flat = raw.1.split_whitespace().collect::<Vec<_>>().join(" ");

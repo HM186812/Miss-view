@@ -32,6 +32,9 @@ pub enum BrainError {
     ModelRetired(String),
     #[error("provider is overloaded")]
     ServerBusy,
+    /// No answer (or a silent stream) for this many seconds.
+    #[error("no answer for {0} s")]
+    Timeout(u64),
     #[error("the model declined to answer")]
     Refused,
     /// The model can't take tool definitions (many small local models).
@@ -44,7 +47,7 @@ pub enum BrainError {
     Other(String),
 }
 
-fn is_local(base_url: &str) -> bool {
+pub fn is_local(base_url: &str) -> bool {
     let host = base_url
         .split("://")
         .nth(1)
