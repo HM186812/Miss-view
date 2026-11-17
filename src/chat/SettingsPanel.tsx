@@ -8,6 +8,7 @@ import {
   type Caps,
   type Settings,
 } from "../ai/brain";
+import { BrainHelp } from "./BrainHelp";
 
 interface Props {
   /** After saving, with what the saved model can do. */
@@ -228,6 +229,9 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
         />
         ບອກ AI ວ່າເປີດແອັບຫຍັງຢູ່ (ສະເພາະຊື່ແອັບ)
       </label>
+
+      {/* Above the Save row: that row must stay the last child to stay pinned. */}
+      {!compact && <BrainHelp provider={s.provider} needsKey={preset.needsKey} />}
 
       {status && <div className="status">{status}</div>}
 
