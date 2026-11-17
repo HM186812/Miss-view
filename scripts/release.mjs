@@ -64,14 +64,19 @@ writeFileSync(join(out, "latest.json"), JSON.stringify(latest, null, 2) + "\n");
 console.log(`→ ${out}: ${exe}, latest.json`);
 
 // 4. Publish (or say what to upload).
-let hasGh = true;
-try {
-  execSync("gh auth status", { stdio: "ignore" });
-} catch {
-  hasGh = false;
-}
-if (hasGh) {
-  sh(`gh release create v${version} --repo ${RELEASES_REPO} --title "Miss Viwe ${version}" --notes ${JSON.stringify(notes || `Miss Viwe ${version}`)} "${join(out, exe)}" "${join(out, "latest.json")}"`);
+// gh on PATH, or where its installer puts it (a fresh install isn't on PATH
+// until a new terminal is opened).
+const ghCandidates = ["gh", `"${join(process.env.ProgramFiles ?? "C:\\Program Files", "GitHub CLI", "gh.exe")}"`];
+const gh = ghCandidates.find((g) => {
+  try {
+    execSync(`${g} auth status`, { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+});
+if (gh) {
+  sh(`${gh} release create v${version} --repo ${RELEASES_REPO} --title "Miss Viwe ${version}" --notes ${JSON.stringify(notes || `Miss Viwe ${version}`)} "${join(out, exe)}" "${join(out, "latest.json")}"`);
   console.log(`✓ published https://github.com/${RELEASES_REPO}/releases/tag/v${version}`);
 } else {
   console.log(`\nGitHub CLI not available. Create release "v${version}" at https://github.com/${RELEASES_REPO}/releases/new and upload:\n  ${join(out, exe)}\n  ${join(out, "latest.json")}`);
