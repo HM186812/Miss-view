@@ -19,6 +19,9 @@ use tauri::{
 /// The tray's quiet-mode checkbox, kept so the settings window can sync it.
 pub struct QuietItem(pub CheckMenuItem<Wry>);
 
+/// The tray's High-mode checkbox, kept in sync when the mode changes elsewhere.
+pub struct HighModeItem(pub CheckMenuItem<Wry>);
+
 /// "Quit" from her right-click menu.
 #[tauri::command]
 fn quit_app(app: AppHandle) {
@@ -104,6 +107,8 @@ pub fn run() {
             media::media_seek,
             brain_cmd::chat_send,
             brain_cmd::get_settings,
+            brain::mode::brain_mode_get,
+            brain::mode::brain_mode_set,
             brain_cmd::has_key,
             brain_cmd::save_settings,
             brain_cmd::brain_test,
@@ -190,6 +195,8 @@ pub fn run() {
             let open_settings = MenuItem::with_id(app, "settings", "ເປີດການຕັ້ງຄ່າ…", true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", "ເຊື່ອງ / ສະແດງ Miss Viwe", true, None::<&str>)?;
             let quiet = CheckMenuItem::with_id(app, "quiet", "ໂໝດງຽບ", true, general.quiet, None::<&str>)?;
+            let high = brain::mode::tier(app.handle()) == brain::mode::Tier::High;
+            let high_mode = CheckMenuItem::with_id(app, "high_mode", "ໂມດລະດັບສູງ 🔴", true, high, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let chat = MenuItem::with_id(app, "chat", "ລົມ", true, None::<&str>)?;
             let stop = MenuItem::with_id(app, "hush", "ຢຸດທຸກຢ່າງ (Ctrl+Alt+P)", true, None::<&str>)?;
@@ -206,8 +213,9 @@ pub fn run() {
             )?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "ອອກ", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &sep1, &chat, &stop, &poses, &sep2, &quit])?;
+            let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &high_mode, &sep1, &chat, &stop, &poses, &sep2, &quit])?;
             app.manage(QuietItem(quiet));
+            app.manage(HighModeItem(high_mode));
 
             TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())
@@ -221,6 +229,13 @@ pub fn run() {
                         let on = !settings::general(app).quiet;
                         if let Err(e) = settings::set_quiet(app.clone(), on) {
                             eprintln!("quiet mode: {e}");
+                        }
+                    }
+                    "high_mode" => {
+                        use brain::mode::{tier, Tier};
+                        let next = if tier(app) == Tier::High { Tier::Normal } else { Tier::High };
+                        if let Err(e) = brain::mode::set(app, next) {
+                            eprintln!("mode: {e}");
                         }
                     }
                     "quit" => quit_with_door(app),

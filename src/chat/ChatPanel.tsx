@@ -7,6 +7,7 @@ import "@fontsource/noto-sans-lao/400.css";
 import "@fontsource/noto-sans-lao/600.css";
 import "./chat.css";
 import { loadImage, type Attached } from "./images";
+import { ModeButton } from "./ModeButton";
 
 const GLYPHS = {
   mic: (
@@ -87,6 +88,10 @@ export function ChatPanel(props: Props) {
   const [input, setInput] = useState("");
   /** Pictures waiting to be sent with the next message. */
   const [pics, setPics] = useState<Attached[]>([]);
+  /** She said High mode is needed for this message (the text to send again). */
+  const [suggest, setSuggest] = useState<string | null>(null);
+  /** Bumped after each reply so the mode button's spending is current. */
+  const [replies, setReplies] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function addPictures(files: Iterable<Blob>) {
@@ -136,6 +141,7 @@ export function ChatPanel(props: Props) {
     busyRef.current = true;
     onSendStart();
     setNotice(null);
+    setSuggest(null);
     setStreaming("");
     setBusy(true);
     let talking = false;
@@ -149,6 +155,7 @@ export function ChatPanel(props: Props) {
     try {
       const reply = await brain.send(text, localTimeString(), images.map(({ media_type, base64 }) => ({ media_type, base64 })));
       setLastReply([reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…");
+      if (reply.suggest_high !== null) setSuggest(text);
       onReplyDone(isPose(reply.pose) ? reply.pose : null, reply.spoken);
     } catch (err) {
       onReplyDone(null, false);
@@ -162,6 +169,16 @@ export function ChatPanel(props: Props) {
       setBusy(false);
       setHeard(null);
       busyRef.current = false;
+      setReplies((n) => n + 1);
+    }
+  }
+
+  async function switchAndRetry(text: string) {
+    try {
+      await brain.setMode("high");
+      send(text);
+    } catch (err) {
+      setNotice(String(err));
     }
   }
 
@@ -221,6 +238,11 @@ export function ChatPanel(props: Props) {
           {bubble}
         </div>
       )}
+      {suggest && !busy && (
+        <button type="button" className="mode-suggest" onClick={() => switchAndRetry(suggest)}>
+          <span className="mode-dot high" aria-hidden /> ສະຫຼັບເປັນໂມດລະດັບສູງ ແລ້ວເຮັດຕໍ່
+        </button>
+      )}
       {pics.length > 0 && (
         <ul className="chat-pics" aria-label="ຮູບທີ່ຈະສົ່ງ">
           {pics.map((p) => (
@@ -234,6 +256,7 @@ export function ChatPanel(props: Props) {
         </ul>
       )}
       <form className="chat-row" onSubmit={submit}>
+        <ModeButton refresh={replies} disabled={busy} />
         <input
           ref={fileRef}
           type="file"

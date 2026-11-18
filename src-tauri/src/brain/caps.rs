@@ -1,7 +1,7 @@
 //! What the configured model can do: see pictures, call tools. Some(false)
 //! = known not to (Ollama reports its capabilities), None = can't tell.
 
-use super::commands::{brain_settings, BrainState};
+use super::commands::BrainState;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -24,7 +24,7 @@ pub fn from_ollama(show: &Value) -> Caps {
 }
 
 async fn caps(app: &AppHandle, state: &BrainState) -> Caps {
-    let Some(settings) = brain_settings(app, &state.mem()) else { return Caps::default() };
+    let Some(settings) = super::mode::active(app, &state.mem()).1 else { return Caps::default() };
     if settings.is_anthropic() {
         return Caps { vision: Some(true), tools: Some(true) };
     }

@@ -115,11 +115,16 @@ impl Memory {
 
     /// The last `WINDOW` messages, oldest first, starting with a user message.
     pub fn recent(&self) -> rusqlite::Result<Vec<Msg>> {
+        self.recent_n(WINDOW)
+    }
+
+    /// The last `n` messages, oldest first, starting with a user message.
+    pub fn recent_n(&self, n: usize) -> rusqlite::Result<Vec<Msg>> {
         let mut stmt = self
             .db
             .prepare("SELECT role, content FROM messages ORDER BY id DESC LIMIT ?1")?;
         let mut msgs: Vec<Msg> = stmt
-            .query_map([WINDOW as i64], |r| {
+            .query_map([n as i64], |r| {
                 Ok(Msg::new(parse_role(&r.get::<_, String>(0)?), r.get::<_, String>(1)?))
             })?
             .collect::<Result<_, _>>()?;

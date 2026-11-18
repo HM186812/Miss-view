@@ -92,6 +92,48 @@ export interface Reply {
   notice: string | null;
   /** Failed after something was already said or done; show with errorText. */
   error: unknown | null;
+  /** In Normal mode she asked to switch to High mode (her reason). */
+  suggest_high: string | null;
+}
+
+/** Normal = budget (cheap model, everyday tools); High = the strong model, every tool. */
+export type Tier = "normal" | "high";
+
+export interface Spend {
+  /** USD for requests with a known price. */
+  cost: number;
+  tokens: number;
+  /** Some requests' prices are unknown: cost is a floor. */
+  unpriced: boolean;
+}
+
+export interface ModeView {
+  mode: Tier;
+  normal: Settings | null;
+  high: Settings | null;
+  today: Spend;
+  month: Spend;
+}
+
+/** Unix seconds of local midnight today and of the 1st of this month. */
+export function periodStarts(now = new Date()): { dayStart: number; monthStart: number } {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const month = new Date(now.getFullYear(), now.getMonth(), 1);
+  return { dayStart: Math.floor(day.getTime() / 1000), monthStart: Math.floor(month.getTime() / 1000) };
+}
+
+/** "$0.04", "<$0.01", "$0" — with "+" when some prices are unknown. */
+export function formatCost(s: Spend): string {
+  const plus = s.unpriced ? "+" : "";
+  if (s.cost === 0) return s.unpriced ? `${formatTokens(s.tokens)} token` : "$0";
+  if (s.cost < 0.01) return `<$0.01${plus}`;
+  return `$${s.cost.toFixed(2)}${plus}`;
+}
+
+export function formatTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
 }
 
 export const brain = {
@@ -101,10 +143,15 @@ export const brain = {
   canSee: () => invoke<boolean | null>("model_can_see").catch(() => null),
   /** What the saved model can do; null = unknown. */
   caps: () => invoke<Caps>("model_caps").catch((): Caps => ({ vision: null, tools: null })),
-  getSettings: () => invoke<{ settings: Settings | null; has_key: boolean }>("get_settings"),
+  getSettings: (tier: Tier = "high") => invoke<{ settings: Settings | null; has_key: boolean }>("get_settings", { tier }),
   hasKey: (provider: string) => invoke<boolean>("has_key", { provider }),
-  saveSettings: (settings: Settings, apiKey?: string) =>
-    invoke<void>("save_settings", { settings, apiKey: apiKey || null }),
+  saveSettings: (settings: Settings, apiKey?: string, tier: Tier = "high") =>
+    invoke<void>("save_settings", { settings, apiKey: apiKey || null, tier }),
+  mode: () => {
+    const { dayStart, monthStart } = periodStarts();
+    return invoke<ModeView>("brain_mode_get", { dayStart, monthStart });
+  },
+  setMode: (mode: Tier) => invoke<void>("brain_mode_set", { mode }),
   /** One tiny request with these settings; resolves to her greeting. */
   test: (settings: Settings, apiKey?: string) => invoke<string>("brain_test", { settings, apiKey: apiKey || null }),
   forgetKey: (provider: string) => invoke<void>("forget_key", { provider }),

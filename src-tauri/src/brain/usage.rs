@@ -143,12 +143,40 @@ pub fn parse_rfc3339(s: &str) -> Option<u64> {
 /// is known; others show tokens only.
 pub fn price(model: &str) -> Option<(f64, f64, f64)> {
     let m = model.to_lowercase();
+    // Gemini and OpenAI: standard paid prices from their pricing pages
+    // (checked 2026-11-18, valid to 2026-12-31). Longer names first.
     Some(match () {
         _ if m.starts_with("claude-opus-5-5") => (4.0, 20.0, 0.20),
         _ if m.starts_with("claude-sonnet-5-5") => (2.0, 10.0, 0.10),
         _ if m.starts_with("claude-haiku-5-5") => (0.10, 0.50, 0.01),
+        _ if m.starts_with("gemini-3.8-flash") && !m.contains("tts") => (0.75, 3.75, 0.075),
+        _ if m.starts_with("gemini-3.6-flash") => (0.75, 3.75, 0.075),
+        _ if m.starts_with("gemini-3.5-flash-lite") => (0.30, 2.50, 0.03),
+        _ if m.starts_with("gemini-3.1-pro") => (2.0, 12.0, 0.20),
+        _ if m.starts_with("gemini-3.1-flash-lite") => (0.25, 1.50, 0.025),
+        _ if m.starts_with("gemini-3-flash") => (0.50, 3.00, 0.05),
+        _ if m.starts_with("gpt-6.2-astra") => (8.0, 40.0, 0.40),
+        _ if m.starts_with("gpt-6-astra") => (10.0, 50.0, 1.0),
+        _ if m.starts_with("gpt-6.2-sol") || m.starts_with("gpt-6.1-sol") => (2.0, 10.0, 0.10),
+        _ if m.starts_with("gpt-6-sol") => (2.0, 10.0, 0.20),
+        _ if m.starts_with("gpt-6.1-terra") => (1.0, 5.0, 0.05),
+        _ if m.starts_with("gpt-6-luna") => (0.10, 0.50, 0.01),
+        _ if m.starts_with("gpt-5.6-sol") => (4.0, 20.0, 0.40),
+        _ if m.starts_with("gpt-5.6-terra") => (2.0, 12.0, 0.20),
+        _ if m.starts_with("gpt-5.6-luna") => (0.20, 1.20, 0.02),
+        _ if m.starts_with("gpt-5.5-pro") || m.starts_with("gpt-5.4-pro") => (30.0, 180.0, 30.0),
+        _ if m.starts_with("gpt-5.5") => (5.0, 30.0, 0.50),
+        _ if m.starts_with("gpt-5.4") => (2.5, 15.0, 0.25),
         _ => return None,
     })
+}
+
+/// Cost with the provider in mind: models on this computer are free.
+pub fn cost_for(provider: &str, model: &str, u: &Usage) -> Option<f64> {
+    if matches!(provider, "ollama" | "lmstudio") {
+        return Some(0.0);
+    }
+    cost(model, u)
 }
 
 /// Estimated cost in USD, if the model's price is known.
@@ -202,5 +230,18 @@ mod tests {
         let u = Usage { input: 1_000_000, output: 100_000, cache_read: 0, cache_write: 0 };
         assert!((cost("claude-opus-5-5", &u).unwrap() - 6.0).abs() < 1e-9);
         assert_eq!(cost("qwen3:4b", &u), None);
+    }
+
+    #[test]
+    fn prices_pick_the_longest_matching_name() {
+        assert_eq!(price("gemini-3.5-flash-lite").unwrap().0, 0.30);
+        assert_eq!(price("gemini-3.8-flash").unwrap().0, 0.75);
+        assert_eq!(price("gemini-3.8-flash-lite-tts"), None);
+        assert_eq!(price("gpt-5.5-pro").unwrap().0, 30.0);
+        assert_eq!(price("gpt-5.5").unwrap().0, 5.0);
+        assert_eq!(price("gpt-6.2-astra").unwrap().1, 40.0);
+        let u = Usage { input: 1_000_000, ..Default::default() };
+        assert_eq!(cost_for("lmstudio", "google/gemma-4-e4b", &u), Some(0.0));
+        assert_eq!(cost_for("openrouter", "some/unknown", &u), None);
     }
 }

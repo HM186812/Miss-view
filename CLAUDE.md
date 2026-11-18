@@ -47,7 +47,8 @@ src/
   ai/brain.ts          frontend side of the brain commands
 src-tauri/src/
   lib.rs               app setup, tray, shortcuts, command registration
-  brain/               providers, SSE, prompt + personality, memory, usage, keychain secrets, errors
+  brain/               providers, SSE, prompt + personality, memory, usage, keychain secrets, errors,
+                       mode.rs (Normal/High: model, tools and history per mode; spend)
   voice/               mic, VAD/ASR/TTS engines, sentence splitter, speaker, call mode
   tools/               permission flow (mod.rs), catalog, describe, commands, execution (exec.rs), screen (shots, clicks,
                        scroll, drag), uia (click by name, sensitive buttons), screen_text (read windows),

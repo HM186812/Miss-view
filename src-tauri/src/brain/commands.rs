@@ -3,6 +3,7 @@
 use super::errors::{classify, BrainError};
 use super::filter::ReplyFilter;
 use super::memory::Memory;
+use super::mode;
 use super::usage::{self, Usage};
 use super::{make_provider, prompt, secrets, ChatRequest, Msg, Role, Settings, ToolResult};
 use crate::tools::{self, ToolState};
@@ -58,11 +59,6 @@ pub(super) fn brain_settings(app: &AppHandle, mem: &Memory) -> Option<Settings> 
     })
 }
 
-/// Cloud providers need a key; local servers and custom endpoints may not.
-fn needs_key(provider: &str) -> bool {
-    matches!(provider, "anthropic" | "openai" | "openrouter" | "nvidia" | "gemini" | "nous")
-}
-
 /// Clears the busy flag however the turn ends.
 struct BusyGuard<'a>(&'a AtomicBool);
 impl Drop for BusyGuard<'_> {
@@ -83,6 +79,8 @@ pub struct ReplyDto {
     /// The request failed after something was already said or done; the UI
     /// explains it in plain words like any other failure.
     error: Option<BrainError>,
+    /// In Normal mode she asked to switch to High mode (with her reason).
+    suggest_high: Option<String>,
 }
 
 /// Send one message and stream the reply. `local_time` comes from the UI,
@@ -104,11 +102,12 @@ pub async fn chat_send(
     }
     let _guard = BusyGuard(&state.busy);
 
-    let (settings, mut req) = {
+    let (tier, settings, mut req) = {
         let mem = state.mem();
-        let settings = brain_settings(&app, &mem).ok_or(BrainError::NotConfigured)?;
+        let (tier, settings) = mode::active(&app, &mem);
+        let settings = settings.ok_or(BrainError::NotConfigured)?;
         let apps = if settings.share_apps { crate::ledges::open_app_names() } else { Vec::new() };
-        let mut messages = mem.recent().map_err(|e| BrainError::Other(e.to_string()))?;
+        let mut messages = mem.recent_n(mode::history_len(tier)).map_err(|e| BrainError::Other(e.to_string()))?;
         let mut turn = Msg::new(Role::User, prompt::user_turn(&text, &local_time, &apps));
         turn.images = images.clone();
         messages.push(turn);
@@ -126,22 +125,29 @@ pub async fn chat_send(
                     }
                     m.push_str(&skills);
                 }
+                if tier == mode::Tier::Normal {
+                    if !m.is_empty() {
+                        m.push_str("\n\n");
+                    }
+                    m.push_str(mode::NORMAL_NOTE);
+                }
                 m
             },
             messages,
             max_tokens: REPLY_MAX_TOKENS,
             tools: Vec::new(),
         };
-        (settings, req)
+        (tier, settings, req)
     };
 
     let key = secrets::get(&settings.provider);
-    if key.is_none() && needs_key(&settings.provider) {
+    if key.is_none() && mode::needs_key(&settings.provider) {
         return Err(BrainError::MissingKey);
     }
     let provider = make_provider(state.http.clone(), &settings, key);
     let tool_state = app.state::<ToolState>();
-    req.tools = tool_state.offered();
+    req.tools = mode::tools_for(tier, tool_state.offered());
+    let mut suggest_high = None;
     let task = tools::TaskGuard::begin(&app);
 
     let filter = Mutex::new(ReplyFilter::default());
@@ -242,6 +248,20 @@ pub async fn chat_send(
                 results.results.push(ToolResult { call_id: call.id.clone(), ..prev.clone() });
                 continue;
             }
+            if call.name == mode::SUGGEST_TOOL {
+                // Not a computer action: show the switch button with her reply.
+                let reason = call.input.as_ref().ok().and_then(|i| i.get("reason")?.as_str().map(str::to_string));
+                suggest_high = Some(reason.unwrap_or_default());
+                let r = ToolResult {
+                    call_id: call.id.clone(),
+                    text: "The switch button is shown. Tell the user in one short sentence; don't call any tool now.".into(),
+                    image: None,
+                    is_error: false,
+                };
+                seen.push((key.0, key.1, r.clone()));
+                results.results.push(r);
+                continue;
+            }
             step += 1;
             let r = if reply.truncated {
                 // Output was cut off at max_tokens: the arguments may be incomplete.
@@ -303,7 +323,7 @@ pub async fn chat_send(
         let _ = state.mem().add_usage(&settings.provider, &settings.model, &used);
     }
     maybe_summarize(app, settings);
-    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error })
+    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error, suggest_high })
 }
 
 const STOPPED: &str = "⏹ ຢຸດແລ້ວ";
@@ -359,13 +379,13 @@ pub struct UsageView {
 /// Usage page: requests since `since` (unix seconds), limits, credits.
 #[tauri::command]
 pub async fn usage_get(app: AppHandle, state: State<'_, BrainState>, since: i64) -> Result<UsageView, String> {
-    let settings = brain_settings(&app, &state.mem());
+    let settings = mode::active(&app, &state.mem()).1;
     let rows = state
         .mem()
         .usage_since(since)
         .map_err(|e| e.to_string())?
         .into_iter()
-        .map(|(ts, provider, model, usage)| UsageRow { cost: usage::cost(&model, &usage), ts, provider, model, usage })
+        .map(|(ts, provider, model, usage)| UsageRow { cost: usage::cost_for(&provider, &model, &usage), ts, provider, model, usage })
         .collect();
     let limits = {
         let mut all = state.limits.lock().unwrap_or_else(|p| p.into_inner());
@@ -457,8 +477,8 @@ pub struct SettingsView {
 }
 
 #[tauri::command]
-pub fn get_settings(app: AppHandle, state: State<'_, BrainState>) -> SettingsView {
-    let settings = brain_settings(&app, &state.mem());
+pub fn get_settings(app: AppHandle, state: State<'_, BrainState>, tier: Option<mode::Tier>) -> SettingsView {
+    let settings = mode::settings_for(&app, &state.mem(), tier.unwrap_or(mode::Tier::High));
     let has_key = settings.as_ref().is_some_and(|s| secrets::get(&s.provider).is_some());
     SettingsView { settings, has_key }
 }
@@ -474,6 +494,7 @@ pub fn save_settings(
     app: AppHandle,
     settings: Settings,
     api_key: Option<String>,
+    tier: Option<mode::Tier>,
 ) -> Result<(), String> {
     if let Some(key) = api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
         secrets::set(&settings.provider, key)?;
@@ -481,7 +502,9 @@ pub fn save_settings(
             crate::voice::reload_voice(&app); // the Lao voice uses this key too
         }
     }
-    crate::settings::save(&app, "brain", &settings)
+    mode::save_for(&app, tier.unwrap_or(mode::Tier::High), &settings)?;
+    let _ = app.emit("brain-mode", mode::tier(&app)); // the chat's mode button shows the model
+    Ok(())
 }
 
 
@@ -497,7 +520,7 @@ pub async fn brain_test(
         .filter(|k| !k.trim().is_empty())
         .map(|k| k.trim().to_string())
         .or_else(|| secrets::get(&settings.provider));
-    if key.is_none() && needs_key(&settings.provider) {
+    if key.is_none() && mode::needs_key(&settings.provider) {
         return Err(BrainError::MissingKey);
     }
     let provider = make_provider(state.http.clone(), &settings, key);

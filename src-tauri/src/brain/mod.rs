@@ -8,6 +8,7 @@ pub mod errors;
 pub mod gemini;
 pub mod filter;
 pub mod memory;
+pub mod mode;
 pub mod memory_commands;
 pub mod ollama;
 pub mod openai;

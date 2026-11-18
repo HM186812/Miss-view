@@ -8,9 +8,11 @@ import {
   presetOf,
   type Caps,
   type Settings,
+  type Tier,
 } from "../ai/brain";
 import { baseUrlProblem } from "./baseUrl";
 import "./base-url.css";
+import "./mode.css";
 
 interface Props {
   /** After saving, with what the saved model can do. */
@@ -36,6 +38,8 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [filter, setFilter] = useState("");
+  /** Which mode's brain is being edited (onboarding sets up High only). */
+  const [tier, setTier] = useState<Tier>("high");
   const preset = presetOf(s.provider);
   const urlProblem = baseUrlProblem(s.base_url, preset.baseUrl, preset.label);
 
@@ -45,7 +49,11 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   }
 
   useEffect(() => {
-    brain.getSettings().then((v) => {
+    setKey("");
+    setModels([]);
+    setFilter("");
+    setStatus(null);
+    brain.getSettings(tier).then((v) => {
       if (v.settings) {
         setS(v.settings);
         setHasKey(v.has_key);
@@ -61,7 +69,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
         setHasKey(v.has_key);
       }
     });
-  }, []);
+  }, [tier]);
 
   function pickProvider(id: string) {
     const next = { ...defaultSettings(id), share_apps: s.share_apps };
@@ -121,7 +129,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
       return;
     }
     try {
-      await brain.saveSettings({ ...s, base_url: s.base_url.trim(), model: s.model.trim() }, key);
+      await brain.saveSettings({ ...s, base_url: s.base_url.trim(), model: s.model.trim() }, key, tier);
       const caps = await brain.caps();
       setStatus(caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກແລ້ວ ✓");
       onSaved(caps);
@@ -146,6 +154,24 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
           </button>
         )}
       </div>
+
+      {!compact && (
+        <>
+          <div className="tabs tier-pick" role="tablist" aria-label="ຕັ້ງ model ຂອງໂມດໃດ">
+            {(["normal", "high"] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tier === t} onClick={() => setTier(t)}>
+                <span className={`mode-dot ${t}`} aria-hidden /> {t === "normal" ? "ໂມດປົກກະຕິ" : "ໂມດລະດັບສູງ"}
+              </button>
+            ))}
+          </div>
+          <span className="muted url-hint">
+            {tier === "normal"
+              ? "ໃຊ້ປະຈຳ: ເລືອກ model ຖືກ ຫຼື ຟຣີ. ໂມດນີ້ສົ່ງ tool ພື້ນຖານ ແລະ ປະຫວັດ 10 ຂໍ້ຄວາມ, ບໍ່ຄວບຄຸມໜ້າຈໍ."
+              : "ສຳລັບງານຍາກ: model ເກັ່ງ, tool ທຸກຢ່າງ (ຄວບຄຸມໜ້າຈໍ, ໄຟລ໌). ຈ່າຍຫຼາຍກວ່າ."}{" "}
+            ສະຫຼັບໂມດດ້ວຍປຸ່ມ 🟢/🔴 ໃນກ່ອງລົມ ຫຼື ເມນູ tray.
+          </span>
+        </>
+      )}
 
       <label>
         ຜູ້ໃຫ້ບໍລິການ
