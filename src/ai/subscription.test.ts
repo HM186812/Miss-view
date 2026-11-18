@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { SUBSCRIPTION_PRESETS, SUBSCRIPTION_SETUP, defaultSettings, errorText, isSubscription, presetOf } from "./brain";
+
+describe("monthly-plan brains", () => {
+  it("match the Rust ids and need no key or URL", () => {
+    expect(SUBSCRIPTION_PRESETS.map((p) => p.id)).toEqual(["claude-cli", "gemini-cli", "codex-cli"]);
+    for (const p of SUBSCRIPTION_PRESETS) {
+      expect(p.needsKey).toBe(false);
+      expect(p.group).toBe("subscription");
+      expect(SUBSCRIPTION_SETUP[p.id]).toBeTruthy();
+      // Non-empty so the save check and the model auto-load still work.
+      expect(defaultSettings(p.id)).toMatchObject({ provider: p.id, base_url: `local://${p.id}` });
+    }
+    expect(presetOf("codex-cli").label).toContain("Codex");
+    expect(isSubscription("claude-cli")).toBe(true);
+    expect(isSubscription("anthropic")).toBe(false);
+    expect(isSubscription("antigravity")).toBe(false);
+  });
+
+  it("explain each failure in Lao", () => {
+    expect(errorText({ kind: "agent_cli", detail: "missing|Claude Code|" })).toContain("ບໍ່ພົບ Claude Code");
+    const login = errorText({ kind: "agent_cli", detail: "login|Gemini CLI|API key not valid" });
+    expect(login).toContain("login");
+    expect(login).toContain('"API key not valid"');
+    expect(errorText({ kind: "agent_cli", detail: "limit|Codex|usage limit" })).toContain("ຂີດຈຳກັດ");
+    expect(errorText({ kind: "agent_cli", detail: "tool|Codex|command_execution" })).toContain("ຢຸດມັນໄວ້");
+    expect(errorText({ kind: "agent_cli", detail: "failed|Codex|" })).toContain("Codex ຕອບບໍ່ໄດ້");
+  });
+});

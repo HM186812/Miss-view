@@ -28,6 +28,9 @@ async fn caps(app: &AppHandle, state: &BrainState) -> Caps {
     if settings.is_anthropic() {
         return Caps { vision: Some(true), tools: Some(true) };
     }
+    if super::agent_cli::is_subscription(&settings.provider) {
+        return Caps { vision: Some(false), tools: Some(false) }; // chat only, for now
+    }
     if settings.provider != "ollama" {
         return Caps::default();
     }

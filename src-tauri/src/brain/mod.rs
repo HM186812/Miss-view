@@ -1,6 +1,7 @@
 //! The companion's "brain": one interface over several LLM providers.
 //! API calls happen here in Rust so API keys never reach the web UI.
 
+pub mod agent_cli;
 pub mod anthropic;
 pub mod caps;
 pub mod commands;
@@ -17,6 +18,7 @@ pub mod prompt;
 pub mod quota;
 pub mod secrets;
 pub mod sse;
+pub mod subscription;
 pub mod turn;
 pub mod usage;
 pub mod wait;
@@ -136,7 +138,8 @@ pub trait Provider: Send + Sync {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Settings {
     /// "anthropic", or an OpenAI-compatible preset: "openai", "ollama",
-    /// "lmstudio", "openrouter", "nvidia", "gemini", "nous", "custom".
+    /// "lmstudio", "openrouter", "nvidia", "gemini", "nous", "custom";
+    /// or a monthly-plan CLI: "claude-cli", "gemini-cli", "codex-cli".
     pub provider: String,
     pub base_url: String,
     pub model: String,
@@ -161,6 +164,9 @@ pub fn make_provider(
     settings: &Settings,
     api_key: Option<String>,
 ) -> Box<dyn Provider> {
+    if let Some(kind) = agent_cli::Kind::from_id(&settings.provider) {
+        return Box::new(subscription::SubscriptionProvider { kind, model: settings.model.clone() });
+    }
     if settings.is_anthropic() {
         Box::new(anthropic::Anthropic {
             http,

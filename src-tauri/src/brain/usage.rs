@@ -171,9 +171,10 @@ pub fn price(model: &str) -> Option<(f64, f64, f64)> {
     })
 }
 
-/// Cost with the provider in mind: models on this computer are free.
+/// Cost with the provider in mind: models on this computer, and monthly
+/// plans used through their CLI, cost nothing per request.
 pub fn cost_for(provider: &str, model: &str, u: &Usage) -> Option<f64> {
-    if matches!(provider, "ollama" | "lmstudio") {
+    if matches!(provider, "ollama" | "lmstudio") || super::agent_cli::is_subscription(provider) {
         return Some(0.0);
     }
     cost(model, u)
@@ -242,6 +243,7 @@ mod tests {
         assert_eq!(price("gpt-6.2-astra").unwrap().1, 40.0);
         let u = Usage { input: 1_000_000, ..Default::default() };
         assert_eq!(cost_for("lmstudio", "google/gemma-4-e4b", &u), Some(0.0));
+        assert_eq!(cost_for("claude-cli", "opus", &u), Some(0.0));
         assert_eq!(cost_for("openrouter", "some/unknown", &u), None);
     }
 }

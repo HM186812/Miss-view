@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import {
   PRESETS,
+  SUBSCRIPTION_PRESETS,
+  SUBSCRIPTION_SETUP,
   brain,
   defaultSettings,
   errorKind,
@@ -26,6 +28,13 @@ interface Props {
   initialProvider?: string;
 }
 
+/** The provider list, in three groups. */
+const PROVIDER_GROUPS = [
+  { label: "ແພັກເກັດລາຍເດືອນ (CLI)", presets: SUBSCRIPTION_PRESETS },
+  { label: "Cloud API", presets: PRESETS.filter((p) => (p.group ?? "api") === "api") },
+  { label: "AI ໃນເຄື່ອງ", presets: PRESETS.filter((p) => p.group === "local") },
+];
+
 /** Shown when the saved model can chat but not use tools. */
 export const NO_TOOLS_WARNING =
   "⚠ model ນີ້ລົມໄດ້ ແຕ່ສັ່ງງານບໍ່ໄດ້ (ເປີດແອັບ, ອ່ານຂ່າວ, ບັນທຶກ). ແນະນຳ Google Gemini (ຟຣີ) ຫຼື qwen3 ໃນ Ollama.";
@@ -42,7 +51,9 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   /** Which mode's brain is being edited (onboarding sets up High only). */
   const [tier, setTier] = useState<Tier>("high");
   const preset = presetOf(s.provider);
-  const urlProblem = baseUrlProblem(s.base_url, preset.baseUrl, preset.label);
+  /** A monthly plan through its CLI: no URL, no key. */
+  const plan = preset.group === "subscription";
+  const urlProblem = plan ? null : baseUrlProblem(s.base_url, preset.baseUrl, preset.label);
 
   /** Fill the model list by itself when it can: local servers, or a stored key. */
   function autoLoad(next: Settings, keyStored: boolean) {
@@ -132,7 +143,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
     try {
       await brain.saveSettings({ ...s, base_url: s.base_url.trim(), model: s.model.trim() }, key, tier);
       const caps = await brain.caps();
-      setStatus(caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກແລ້ວ ✓");
+      setStatus(plan ? "ບັນທຶກແລ້ວ ✓ (ແພັກເກັດ: ລົມໄດ້ຢ່າງດຽວ)" : caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກແລ້ວ ✓");
       onSaved(caps);
     } catch (err) {
       setStatus(`ບັນທຶກບໍ່ໄດ້: ${String(err)}`);
@@ -178,14 +189,26 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
       <label>
         ຜູ້ໃຫ້ບໍລິການ
         <select value={s.provider} onChange={(e) => pickProvider(e.target.value)}>
-          {PRESETS.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-            </option>
+          {PROVIDER_GROUPS.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
+        {plan && (
+          <span className="muted url-hint">
+            ໃຊ້ແພັກເກັດລາຍເດືອນທີ່ເຈົ້າມີ, ບໍ່ຕ້ອງໃຊ້ API key ແລະ ບໍ່ເສຍຄ່າ API. {SUBSCRIPTION_SETUP[s.provider]} ຕອນນີ້ລົມໄດ້ຢ່າງດຽວ:
+            ຍັງສັ່ງງານ (ເປີດແອັບ, ໄຟລ໌, ໜ້າຈໍ) ບໍ່ໄດ້, ແລະ ຕອບຊ້າກວ່າ API ປະມານ 5–10 ວິ.
+          </span>
+        )}
       </label>
 
+      {!plan && (
+      <>
       <label>
         Base URL
         <input
@@ -229,6 +252,8 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
           )}
         </div>
       </label>
+      </>
+      )}
 
       <label>
         Model

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { isSubscription } from "../ai/brain";
 
 interface Limit {
   limit: number | null;
@@ -131,6 +132,8 @@ export function UsagePanel() {
         </div>
         {local ? (
           <div className="muted">ລັນໃນເຄື່ອງ: ບໍ່ມີຂີດຈຳກັດ ແລະ ບໍ່ເສຍເງິນ.</div>
+        ) : view.provider && isSubscription(view.provider) ? (
+          <div className="muted">ແພັກເກັດລາຍເດືອນ: ບໍ່ເສຍຄ່າ API ຕໍ່ຄຳຂໍ, ແຕ່ແພັກເກັດມີຂີດຈຳກັດຂອງມັນເອງ (ເບິ່ງໃນເວັບຜູ້ໃຫ້ບໍລິການ).</div>
         ) : view.limits ? (
           <>
             <LimitBar label="ຄຳຂໍ (requests)" l={view.limits.requests} now={now} />

@@ -54,6 +54,10 @@ pub enum BrainError {
     /// The model can't look at pictures.
     #[error("this model cannot see images")]
     ImagesUnsupported,
+    /// A monthly-plan CLI failed. Detail: "kind|cli|its words", kind =
+    /// missing | login | limit | tool | failed (see agent_cli.rs).
+    #[error("agent CLI: {0}")]
+    AgentCli(String),
     #[error("{0}")]
     Other(String),
 }

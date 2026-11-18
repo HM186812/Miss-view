@@ -15,7 +15,51 @@ export interface Preset {
   needsKey: boolean;
   defaultModel?: string;
   modelHint: string;
+  /** Group in the provider list. Default "api". */
+  group?: "subscription" | "api" | "local";
 }
+
+/** Monthly plans used through the agent CLI the user is logged in to (chat only, for now). */
+export const SUBSCRIPTION_PRESETS: Preset[] = [
+  {
+    id: "claude-cli",
+    label: "Claude (Claude Code CLI)",
+    baseUrl: "local://claude-cli",
+    needsKey: false,
+    defaultModel: "default",
+    modelHint: "default, opus, sonnet, haiku",
+    group: "subscription",
+  },
+  {
+    id: "gemini-cli",
+    label: "Google (Gemini CLI)",
+    baseUrl: "local://gemini-cli",
+    needsKey: false,
+    defaultModel: "auto",
+    modelHint: "auto, pro, flash",
+    group: "subscription",
+  },
+  {
+    id: "codex-cli",
+    label: "ChatGPT (Codex CLI)",
+    baseUrl: "local://codex-cli",
+    needsKey: false,
+    defaultModel: "default",
+    modelHint: "default ຫຼື ຊື່ model ເຊັ່ນ gpt-6-luna",
+    group: "subscription",
+  },
+];
+
+export function isSubscription(provider: string): boolean {
+  return SUBSCRIPTION_PRESETS.some((p) => p.id === provider);
+}
+
+/** How to set each CLI up, shown under the provider list. */
+export const SUBSCRIPTION_SETUP: Record<string, string> = {
+  "claude-cli": "ຕິດຕັ້ງ Claude Code ແລ້ວພິມ claude ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ Claude ເທື່ອດຽວ.",
+  "gemini-cli": "ພິມ gemini ໃນ terminal, ພິມ /auth ແລ້ວເລືອກ Login with Google.",
+  "codex-cli": "ພິມ codex login ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ ChatGPT ເທື່ອດຽວ.",
+};
 
 export const PRESETS: Preset[] = [
   {
@@ -33,6 +77,7 @@ export const PRESETS: Preset[] = [
     baseUrl: "http://localhost:11434/v1",
     needsKey: false,
     modelHint: "ຊື່ model ທີ່ pull ໄວ້ແລ້ວ",
+    group: "local",
   },
   {
     id: "lmstudio",
@@ -40,6 +85,7 @@ export const PRESETS: Preset[] = [
     baseUrl: "http://localhost:1234/v1",
     needsKey: false,
     modelHint: "model ທີ່ໂຫຼດໄວ້ໃນ LM Studio",
+    group: "local",
   },
   {
     id: "gemini",
@@ -61,7 +107,7 @@ export const PRESETS: Preset[] = [
 ];
 
 export function presetOf(id: string): Preset {
-  return PRESETS.find((p) => p.id === id) ?? PRESETS[PRESETS.length - 1];
+  return PRESETS.find((p) => p.id === id) ?? SUBSCRIPTION_PRESETS.find((p) => p.id === id) ?? PRESETS[PRESETS.length - 1];
 }
 
 export interface Caps {
@@ -249,6 +295,8 @@ export function errorText(e: unknown): string {
       return "model ນີ້ໃຊ້ tool ບໍ່ໄດ້ 🛠️";
     case "refused":
       return "ອັນນີ້ຂໍບໍ່ຕອບເດີ້ 🙏";
+    case "agent_cli":
+      return agentCliText(d);
     default:
       return `ມີບັນຫາ: ${d || e.kind}`;
   }
@@ -277,6 +325,25 @@ function quotaText(d: string): string {
       return `ໂຄຕ້າມື້ນີ້ຂອງ ${model || "model ນີ້"} ໝົດແລ້ວ 📅 ລໍມື້ໃໝ່ ຫຼື ປ່ຽນ model ອື່ນໃນໜ້າຕັ້ງຄ່າ (ໂຄຕ້າແຍກຕາມ model)` + quote;
     default:
       return "ບັນຊີ AI ປະຕິເສດເພາະເກີນໂຄຕ້າ 💸 ລໍຈັກໜ່ອຍແລ້ວລອງໃໝ່, ຖ້າຍັງບໍ່ໄດ້ ກວດເງິນ/ໂຄຕ້າໃນເວັບຜູ້ໃຫ້ບໍລິການ" + quote;
+  }
+}
+
+/** Detail "kind|cli name|its words" (see agent_cli.rs). */
+function agentCliText(d: string): string {
+  const [kind = "", cli = "CLI"] = d.split("|", 2);
+  const said = d.split("|").slice(2).join("|").trim();
+  const quote = said ? `\nຂໍ້ຄວາມຈາກ ${cli}: "${said}"` : "";
+  switch (kind) {
+    case "missing":
+      return `ບໍ່ພົບ ${cli} ໃນເຄື່ອງ 🔍 ຕິດຕັ້ງ ແລະ login ກ່ອນ (ວິທີຢູ່ໃນ ຕັ້ງຄ່າ → ສະໝອງ)`;
+    case "login":
+      return `${cli} ຍັງບໍ່ໄດ້ login ຫຼື login ໝົດອາຍຸ 🔑 ເປີດ terminal ແລ້ວ login ໃໝ່ (ວິທີຢູ່ໃນ ຕັ້ງຄ່າ → ສະໝອງ)` + quote;
+    case "limit":
+      return `ແພັກເກັດຂອງ ${cli} ໃຊ້ຮອດຂີດຈຳກັດແລ້ວ 📅 ລໍໃຫ້ຂີດຈຳກັດຣີເຊັດ ຫຼື ປ່ຽນໄປໃຊ້ສະໝອງອື່ນ` + quote;
+    case "tool":
+      return `${cli} ພະຍາຍາມໃຊ້ເຄື່ອງມືຂອງມັນເອງ ເລີຍຢຸດມັນໄວ້ 🛑 (ທຸກ tool ຕ້ອງຜ່ານການອະນຸຍາດຂອງ Viwe). ຖາມໃໝ່ອີກເທື່ອ`;
+    default:
+      return `${cli} ຕອບບໍ່ໄດ້ 😣 ລອງໃໝ່ ຫຼື ກົດ Test ໃນໜ້າຕັ້ງຄ່າ` + quote;
   }
 }
 

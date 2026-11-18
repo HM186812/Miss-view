@@ -559,7 +559,9 @@ pub async fn list_models(
     let key = api_key
         .filter(|k| !k.trim().is_empty())
         .or_else(|| secrets::get(&settings.provider));
-    if settings.is_anthropic() {
+    if let Some(kind) = super::agent_cli::Kind::from_id(&settings.provider) {
+        Ok(kind.models())
+    } else if settings.is_anthropic() {
         let key = key.ok_or(BrainError::MissingKey)?;
         super::anthropic::list_models(&state.http, &settings.base_url, &key).await
     } else if super::gemini::is_gemini(&settings.base_url) {
