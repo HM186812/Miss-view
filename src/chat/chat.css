@@ -428,3 +428,46 @@
   outline: 2px solid var(--c-text);
   outline-offset: 2px;
 }
+
+/* While she thinks: quieter text, so the reply stands out when it comes. */
+.bubble.thinking {
+  color: var(--c-silver);
+}
+
+/* After the reply: what she did, folded into one line. */
+.steps-done {
+  padding: 6px 10px;
+}
+.steps-done summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  color: var(--c-silver);
+  cursor: pointer;
+  list-style: none;
+}
+.steps-done summary::-webkit-details-marker {
+  display: none;
+}
+.steps-done summary::after {
+  content: "▸";
+  margin-left: auto;
+  color: var(--c-graphite);
+  transition: transform 160ms ease-out;
+}
+.steps-done[open] summary::after {
+  transform: rotate(90deg);
+}
+.steps-done summary:hover,
+.steps-done summary:focus-visible {
+  color: var(--c-text);
+}
+.steps-done ol {
+  margin: 6px 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .steps-done summary::after {
+    transition: none;
+  }
+}

@@ -8,6 +8,7 @@ import "@fontsource/noto-sans-lao/600.css";
 import "./chat.css";
 import { loadImage, type Attached } from "./images";
 import { ModeButton, OverBudget } from "./ModeButton";
+import { stepsSummary, thinkingText } from "./progress";
 
 const GLYPHS = {
   mic: (
@@ -111,6 +112,16 @@ export function ChatPanel(props: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
+  /** Seconds since the message was sent, while waiting for her. */
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!busy) return;
+    const start = Date.now();
+    setElapsed(0);
+    const t = window.setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(t);
+  }, [busy]);
 
   useEffect(() => {
     brain.lastReply().then(setLastReply).catch(() => {});
@@ -219,27 +230,41 @@ export function ChatPanel(props: Props) {
 
   const listening =
     phase === "listening" ? "🎙️ ກຳລັງຟັງ… (ປ່ອຍປຸ່ມເມື່ອເວົ້າແລ້ວ)" : phase === "transcribing" ? "✍️ ກຳລັງແປງສຽງ…" : null;
-  const bubble = listening ?? (busy ? streaming || (heard ? `🗣️ “${heard}”` : "…") : (notice ?? lastReply));
+  const thinking = thinkingText(elapsed, steps);
+  const bubble =
+    listening ?? (busy ? streaming || (heard ? `🗣️ “${heard}”\n${thinking}` : thinking) : (notice ?? lastReply));
+  const stepList = (
+    <ol>
+      {steps.map((st) => (
+        <li key={`${st.step}-${st.call_id}`} className={st.status} title={st.detail}>
+          <StepMark status={st.status} />
+          <span>{st.summary}</span>
+        </li>
+      ))}
+    </ol>
+  );
 
   return (
     <div className="chat" data-hit>
       {busy && steps.length > 0 && (
         <div className="steps" aria-live="polite">
-          <ol>
-            {steps.map((st) => (
-              <li key={`${st.step}-${st.call_id}`} className={st.status} title={st.detail}>
-                <StepMark status={st.status} />
-                <span>{st.summary}</span>
-              </li>
-            ))}
-          </ol>
+          {stepList}
           <button type="button" className="stop-btn" onClick={() => tools.stop()}>
             <Glyph name="stop" size={14} /> ຢຸດ <kbd>Esc</kbd>
           </button>
         </div>
       )}
+      {!busy && steps.length > 0 && (
+        <details className="steps steps-done">
+          <summary>
+            <StepMark status={steps.some((s) => s.status === "error" || s.status === "denied") ? "error" : "done"} />
+            {stepsSummary(steps)}
+          </summary>
+          {stepList}
+        </details>
+      )}
       {bubble && (
-        <div className={`bubble ${listening ? "listening" : ""}`} ref={bubbleRef}>
+        <div className={`bubble ${listening ? "listening" : ""} ${busy && !streaming ? "thinking" : ""}`} ref={bubbleRef}>
           {bubble}
         </div>
       )}
