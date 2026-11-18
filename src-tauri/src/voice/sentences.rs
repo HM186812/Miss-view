@@ -75,7 +75,7 @@ pub fn speakable(text: &str) -> Option<String> {
         }
         let w: String = word
             .chars()
-            .filter(|&c| !matches!(c, '*' | '_' | '#' | '`' | '~' | '>' | '|') && !is_emoji(c))
+            .filter(|&c| !matches!(c, '*' | '_' | '#' | '`' | '~' | '>' | '|' | '•') && !is_emoji(c))
             .collect();
         if !w.is_empty() {
             if !out.is_empty() {
@@ -148,6 +148,8 @@ mod tests {
     fn strips_markdown_emoji_links() {
         assert_eq!(speakable("**Hi** 😊 see https://x.y now").as_deref(), Some("Hi see now"));
         assert_eq!(speakable("😊 ✨"), None);
+        assert_eq!(speakable("• ລາຄາ 3,500 ໂດລາ").as_deref(), Some("ລາຄາ 3,500 ໂດລາ"));
+        assert_eq!(speakable("•"), None);
         assert_eq!(feed(&["✨\n", "Yes."]), vec!["Yes."]);
     }
 

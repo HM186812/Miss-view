@@ -31,7 +31,7 @@
 /* Her speech bubble, with a small tail pointing down at her. */
 .bubble {
   position: relative;
-  max-height: 150px;
+  max-height: 210px;
   overflow-y: auto;
   padding: 10px 12px;
   background: var(--c-bg);
