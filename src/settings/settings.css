@@ -469,15 +469,6 @@ html.settings-window :focus-visible {
   color: var(--n-print);
   mix-blend-mode: difference;
 }
-.mic-test {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
-}
-.mic-test label {
-  align-self: stretch;
-}
 .meter {
   height: 4px;
   margin-bottom: 6px;

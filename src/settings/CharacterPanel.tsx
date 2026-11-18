@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { appSettings, type CharacterSettings } from "./api";
+import { Group, Row } from "./Group";
 
 export function CharacterPanel() {
   const [s, setS] = useState<CharacterSettings | null>(null);
@@ -39,72 +40,89 @@ export function CharacterPanel() {
         <strong>ຕົວລະຄອນ</strong>
       </div>
 
-      <label>
-        ຂະໜາດ: {Math.round(s.scale * 100)}%
-        <input type="range" min={0.6} max={1.6} step={0.05} value={s.scale} onChange={(e) => setS({ ...s, scale: Number(e.target.value) })} />
-      </label>
-
-      <label>
-        ຄວາມໄວຍ່າງ: {s.speed.toFixed(1)}×
-        <input type="range" min={0.5} max={2} step={0.1} value={s.speed} onChange={(e) => setS({ ...s, speed: Number(e.target.value) })} />
-      </label>
-
-      <label className="check">
-        <input type="checkbox" checked={s.sunglasses} onChange={(e) => setS({ ...s, sunglasses: e.target.checked })} />
-        ໃສ່ແວ່ນຕາດຳ 😎
-      </label>
-
-      <fieldset className="tool-group">
-        <legend>ຫ້າມນັ່ງເທິງໜ້າຕ່າງຂອງແອັບເຫຼົ່ານີ້</legend>
-        {s.no_perch.length === 0 && <div className="muted">ຍັງບໍ່ມີ — ລາວນັ່ງໄດ້ທຸກແອັບ</div>}
-        <ul className="chips">
-          {s.no_perch.map((a) => (
-            <li key={a}>
-              {a}
-              <button
-                type="button"
-                aria-label={`ເອົາ ${a} ອອກ`}
-                onClick={() => setS({ ...s, no_perch: s.no_perch.filter((x) => x !== a) })}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="row">
+      <Group title="ໜ້າຕາ">
+        <Row stack label={`ຂະໜາດ: ${Math.round(s.scale * 100)}%`}>
           <input
-            list="open-apps"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                add(typed);
-              }
-            }}
-            placeholder="ຊື່ແອັບ ເຊັ່ນ chrome, Code"
-            spellCheck={false}
+            type="range"
+            min={0.6}
+            max={1.6}
+            step={0.05}
+            value={s.scale}
+            onChange={(e) => setS({ ...s, scale: Number(e.target.value) })}
+            aria-label="ຂະໜາດ"
           />
-          <button type="button" className="secondary" onClick={() => add(typed)}>
-            ເພີ່ມ
-          </button>
-        </div>
-        <datalist id="open-apps">
-          {suggestions.map((a) => (
-            <option key={a} value={a} />
-          ))}
-        </datalist>
-        {suggestions.length > 0 && (
-          <div className="muted">
-            ເປີດຢູ່ຕອນນີ້:{" "}
+        </Row>
+        <Row label="ໃສ່ແວ່ນຕາດຳ">
+          <input type="checkbox" checked={s.sunglasses} onChange={(e) => setS({ ...s, sunglasses: e.target.checked })} />
+        </Row>
+      </Group>
+
+      <Group title="ການເຄື່ອນໄຫວ">
+        <Row stack label={`ຄວາມໄວຍ່າງ: ${s.speed.toFixed(1)}×`}>
+          <input
+            type="range"
+            min={0.5}
+            max={2}
+            step={0.1}
+            value={s.speed}
+            onChange={(e) => setS({ ...s, speed: Number(e.target.value) })}
+            aria-label="ຄວາມໄວຍ່າງ"
+          />
+        </Row>
+      </Group>
+
+      <Group title="ບ່ອນທີ່ລາວບໍ່ນັ່ງ" note="ລາວຈະບໍ່ຂຶ້ນນັ່ງເທິງໜ້າຕ່າງຂອງແອັບເຫຼົ່ານີ້.">
+        <div className="n-row stack">
+          {s.no_perch.length === 0 ? (
+            <span className="n-hint">ຍັງບໍ່ມີ: ລາວນັ່ງໄດ້ທຸກແອັບ.</span>
+          ) : (
+            <ul className="chips">
+              {s.no_perch.map((a) => (
+                <li key={a}>
+                  {a}
+                  <button type="button" aria-label={`ເອົາ ${a} ອອກ`} onClick={() => setS({ ...s, no_perch: s.no_perch.filter((x) => x !== a) })}>
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <span className="n-ctl">
+            <input
+              list="open-apps"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  add(typed);
+                }
+              }}
+              placeholder="ຊື່ແອັບ ເຊັ່ນ chrome, Code"
+              spellCheck={false}
+              aria-label="ຊື່ແອັບ"
+            />
+            <button type="button" className="secondary" onClick={() => add(typed)}>
+              ເພີ່ມ
+            </button>
+          </span>
+          <datalist id="open-apps">
             {suggestions.map((a) => (
-              <button key={a} type="button" className="text-btn" onClick={() => add(a)}>
-                +{a}
-              </button>
+              <option key={a} value={a} />
             ))}
-          </div>
-        )}
-      </fieldset>
+          </datalist>
+          {suggestions.length > 0 && (
+            <span className="n-hint suggest">
+              ເປີດຢູ່ຕອນນີ້:{" "}
+              {suggestions.map((a) => (
+                <button key={a} type="button" className="text-btn" onClick={() => add(a)}>
+                  +{a}
+                </button>
+              ))}
+            </span>
+          )}
+        </div>
+      </Group>
 
       {status && <div className="status">{status}</div>}
       <div className="row">

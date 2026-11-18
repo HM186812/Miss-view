@@ -78,7 +78,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           </p>
           <p className="muted">
             ບໍ່ຢາກໃຊ້ເນັດ? ເລືອກ <b>Ollama (ໃນເຄື່ອງ)</b> (ຕ້ອງຕິດຕັ້ງ Ollama ກ່ອນ). model ນ້ອຍລົມລາວບໍ່ຄ່ອຍຖືກ, ແລະ ບາງໂຕສັ່ງງານບໍ່ໄດ້.
-            ວາງ key → ກົດ ↻ ເລືອກ model → <b>Test</b> → <b>ບັນທຶກ</b>.
+            ວາງ key → ເລືອກ model → <b>ທົດສອບ</b> → <b>ບັນທຶກ</b>.
           </p>
           <SettingsPanel compact initialProvider="gemini" onSaved={(caps) => (caps.tools === false ? setChatOnly(true) : setStep(1))} />
           {chatOnly && (

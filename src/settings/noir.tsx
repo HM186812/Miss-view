@@ -1,6 +1,6 @@
 /** Line icons for the settings window. */
 
-type IconName = "brain" | "mic" | "person" | "shield" | "sliders" | "check" | "gauge" | "book" | "news" | "memory";
+type IconName = "brain" | "mic" | "person" | "shield" | "sliders" | "check" | "gauge" | "book" | "news" | "memory" | "speaker" | "download" | "warn" | "refresh";
 
 const PATHS: Record<IconName, React.ReactNode> = {
   brain: (
@@ -36,6 +36,20 @@ const PATHS: Record<IconName, React.ReactNode> = {
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  speaker: (
+    <>
+      <path d="M4 9.5h3l4.5-4v13l-4.5-4H4z" />
+      <path d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11" />
+    </>
+  ),
+  download: <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14" />,
+  warn: (
+    <>
+      <path d="M12 4l9 15.5H3z" />
+      <path d="M12 10v4.5M12 17h.01" />
+    </>
+  ),
+  refresh: <path d="M19 12a7 7 0 1 1-2.05-4.95M19 4.5V8h-3.5" />,
   gauge: (
     <>
       <path d="M4.5 17a8 8 0 1 1 15 0" />

@@ -5,12 +5,10 @@
   height: 9px;
   border-radius: 50%;
   background: #5cff6e;
-  box-shadow: 0 0 6px rgba(92, 255, 110, 0.55);
 }
 .mode-btn.high .mode-dot,
 .mode-dot.high {
   background: #ff5a4f;
-  box-shadow: 0 0 6px rgba(255, 90, 79, 0.6);
 }
 .tier-pick button {
   display: inline-flex;

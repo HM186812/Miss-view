@@ -16,6 +16,8 @@ import "./base-url.css";
 import "./mode.css";
 import { BudgetField } from "./BudgetField";
 import { PlanAccount } from "./PlanAccount";
+import { Group, More, Row } from "../settings/Group";
+import { Icon } from "../settings/noir";
 
 interface Props {
   /** After saving, with what the saved model can do. */
@@ -35,6 +37,9 @@ const PROVIDER_GROUPS = [
   { label: "AI ໃນເຄື່ອງ", presets: PRESETS.filter((p) => p.group === "local") },
 ];
 
+/** Model list entry that switches to typing a name. */
+const TYPE_OWN = "\u0000type";
+
 /** Shown when the saved model can chat but not use tools. */
 export const NO_TOOLS_WARNING =
   "⚠ model ນີ້ລົມໄດ້ ແຕ່ສັ່ງງານບໍ່ໄດ້ (ເປີດແອັບ, ອ່ານຂ່າວ, ບັນທຶກ). ແນະນຳ Google Gemini (ຟຣີ) ຫຼື qwen3 ໃນ Ollama.";
@@ -48,6 +53,8 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
   const [filter, setFilter] = useState("");
+  /** Typing a model name that is not in the loaded list. */
+  const [typing, setTyping] = useState(false);
   /** Which mode's brain is being edited (onboarding sets up High only). */
   const [tier, setTier] = useState<Tier>("high");
   const preset = presetOf(s.provider);
@@ -156,6 +163,80 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
     setStatus("ລຶບ key ອອກຈາກ keychain ແລ້ວ");
   }
 
+  const keyRow = (
+    <Row
+      div
+      stack
+      label={
+        <>
+          API key {!preset.needsKey && <span className="muted">(ບໍ່ຈຳເປັນ)</span>}
+        </>
+      }
+      hint="ເກັບໃນ Windows Credential Manager, ບໍ່ຢູ່ໃນໄຟລ໌."
+    >
+      <input
+        type="password"
+        value={key}
+        onChange={(e) => setKey(e.target.value)}
+        placeholder={hasKey ? "•••• ເກັບໄວ້ແລ້ວ" : preset.needsKey ? "ວາງ key ໃສ່ນີ້" : ""}
+        spellCheck={false}
+        aria-label="API key"
+      />
+      {hasKey && (
+        <button type="button" className="text-btn" onClick={forget}>
+          ລຶບ
+        </button>
+      )}
+    </Row>
+  );
+
+  const modelRow = (
+    <Row div stack label="Model" hint={models.length ? undefined : "ພິມຊື່ model, ຫຼື ກົດໂຫຼດລາຍຊື່."}>
+      {models.length > 15 && (
+        <input
+          className="model-filter"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder={`ຄົ້ນຫາໃນ ${models.length} model`}
+          spellCheck={false}
+          aria-label="ຄົ້ນຫາ model"
+        />
+      )}
+      {models.length > 0 && (
+        /* Every model, not only those matching the typed name (a datalist hides the rest). */
+        <select
+          value={typing ? TYPE_OWN : shown.includes(s.model) ? s.model : ""}
+          onChange={(e) => {
+            const v = e.target.value;
+            setTyping(v === TYPE_OWN);
+            if (v && v !== TYPE_OWN) setS({ ...s, model: v });
+          }}
+          aria-label="ເລືອກ model"
+        >
+          <option value="">{shown.includes(s.model) ? "" : `ເລືອກ (${shown.length})`}</option>
+          {shown.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+          <option value={TYPE_OWN}>ພິມຊື່ເອງ…</option>
+        </select>
+      )}
+      {(models.length === 0 || typing || !shown.includes(s.model)) && (
+        <input
+          value={s.model}
+          onChange={(e) => setS({ ...s, model: e.target.value })}
+          placeholder={preset.modelHint}
+          spellCheck={false}
+          aria-label="ຊື່ model (ພິມເອງໄດ້)"
+        />
+      )}
+      <button type="button" className="icon-btn" onClick={() => loadModels()} disabled={loading} aria-label="ໂຫຼດລາຍຊື່ model" title="ໂຫຼດລາຍຊື່ model">
+        {loading ? "…" : <Icon name="refresh" size={15} />}
+      </button>
+    </Row>
+  );
+
   return (
     <form className="settings" data-hit onSubmit={save} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
       <div className="settings-head">
@@ -167,13 +248,8 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
         )}
       </div>
 
-      {!compact && plan && (
-        <span className="muted url-hint">
-          ແພັກເກັດລາຍເດືອນບໍ່ມີໂມດ 🟢/🔴: ໃຊ້ສະໝອງດຽວນີ້ສະເໝີ, tool ທຸກຢ່າງ, ບໍ່ນັບງົບ.
-        </span>
-      )}
       {!compact && !plan && (
-        <>
+        <div className="tier-bar">
           <div className="tabs tier-pick" role="tablist" aria-label="ຕັ້ງ model ຂອງໂມດໃດ">
             {(["normal", "high"] as const).map((t) => (
               <button key={t} type="button" role="tab" aria-selected={tier === t} onClick={() => setTier(t)}>
@@ -181,134 +257,78 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
               </button>
             ))}
           </div>
-          <span className="muted url-hint">
+          <p className="n-intro">
             {tier === "normal"
-              ? "ໃຊ້ປະຈຳ: ເລືອກ model ຖືກ ຫຼື ຟຣີ. ໂມດນີ້ສົ່ງ tool ພື້ນຖານ ແລະ ປະຫວັດ 10 ຂໍ້ຄວາມ, ບໍ່ຄວບຄຸມໜ້າຈໍ."
-              : "ສຳລັບງານຍາກ: model ເກັ່ງ, tool ທຸກຢ່າງ (ຄວບຄຸມໜ້າຈໍ, ໄຟລ໌). ຈ່າຍຫຼາຍກວ່າ."}{" "}
-            ສະຫຼັບໂມດດ້ວຍປຸ່ມ 🟢/🔴 ໃນກ່ອງລົມ ຫຼື ເມນູ tray.
-          </span>
-          {tier === "high" && <BudgetField />}
-        </>
-      )}
-
-      <label>
-        ຜູ້ໃຫ້ບໍລິການ
-        <select value={s.provider} onChange={(e) => pickProvider(e.target.value)}>
-          {PROVIDER_GROUPS.map((g) => (
-            <optgroup key={g.label} label={g.label}>
-              {g.presets.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-        {plan && (
-          <span className="muted url-hint">
-            ໃຊ້ແພັກເກັດລາຍເດືອນທີ່ເຈົ້າມີ, ບໍ່ຕ້ອງໃຊ້ API key ແລະ ບໍ່ເສຍຄ່າ API. ສາມາດລົມ ແລະ ສັ່ງງານເຄື່ອງມືຂອງ Miss Viwe ໄດ້ຄົບ (ຕອບຊ້າກວ່າ API ປະມານ 5–10 ວິ).
-          </span>
-        )}
-      </label>
-
-      {plan && <PlanAccount provider={s.provider} />}
-
-      {!plan && (
-      <>
-      <label>
-        Base URL
-        <input
-          value={s.base_url}
-          onChange={(e) => setS({ ...s, base_url: e.target.value })}
-          placeholder="https://…/v1"
-          spellCheck={false}
-        />
-        <span className="muted url-hint">
-          ທີ່ຢູ່ຂອງ server AI. ເລືອກຜູ້ໃຫ້ບໍລິການແລ້ວມັນຕື່ມໃຫ້ເອງ: ປົກກະຕິບໍ່ຕ້ອງແກ້.
-        </span>
-        {urlProblem && (
-          <span className="url-problem" role="status">
-            ⚠ {urlProblem.text}
-            {urlProblem.fix && (
-              <>
-                {" "}
-                <button type="button" className="link" onClick={() => setS({ ...s, base_url: urlProblem.fix! })}>
-                  ໃຊ້ {urlProblem.fix}
-                </button>
-              </>
-            )}
-          </span>
-        )}
-      </label>
-
-      <label>
-        API key {!preset.needsKey && <span className="muted">(ບໍ່ຈຳເປັນ)</span>}
-        <div className="row">
-          <input
-            type="password"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            placeholder={hasKey ? "•••• ເກັບໃນ keychain ແລ້ວ" : preset.needsKey ? "ວາງ key ໃສ່ນີ້" : ""}
-            spellCheck={false}
-          />
-          {hasKey && (
-            <button type="button" className="text-btn" onClick={forget}>
-              ລຶບ
-            </button>
-          )}
+              ? "ໃຊ້ປະຈຳ: model ຖືກ ຫຼື ຟຣີ, tool ພື້ນຖານ, ປະຫວັດ 10 ຂໍ້ຄວາມ."
+              : "ງານຍາກ: model ເກັ່ງ, tool ທຸກຢ່າງ (ໜ້າຈໍ, ໄຟລ໌). ຈ່າຍຫຼາຍກວ່າ."}{" "}
+            ສະຫຼັບໂມດໄດ້ໃນກ່ອງລົມ ຫຼື ເມນູ tray.
+          </p>
         </div>
-      </label>
-      </>
       )}
 
-      <label>
-        Model
-        {models.length > 0 && (
-          <div className="row">
-            {models.length > 15 && (
+      <Group title="ຜູ້ໃຫ້ບໍລິການ">
+        <Row
+          wide
+          label="ໃຊ້ AI ຈາກ"
+          hint={
+            plan
+              ? "ໃຊ້ແພັກເກັດລາຍເດືອນທີ່ມີ: ບໍ່ຕ້ອງມີ API key, ບໍ່ມີໂມດ, ບໍ່ນັບງົບ. ຕອບຊ້າກວ່າ API ປະມານ 5–10 ວິ."
+              : undefined
+          }
+        >
+          <select value={s.provider} onChange={(e) => pickProvider(e.target.value)}>
+            {PROVIDER_GROUPS.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </Row>
+        {plan ? <PlanAccount provider={s.provider} /> : keyRow}
+        {modelRow}
+        {!plan && (
+          <More open={!!urlProblem}>
+            <Row stack label="Base URL" hint="ທີ່ຢູ່ຂອງ server AI. ເລືອກຜູ້ໃຫ້ບໍລິການແລ້ວມັນຕື່ມໃຫ້ເອງ, ປົກກະຕິບໍ່ຕ້ອງແກ້.">
               <input
-                className="model-filter"
-                style={{ flex: "0 0 38%" }}
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder={`ຄົ້ນຫາໃນ ${models.length} model`}
+                value={s.base_url}
+                onChange={(e) => setS({ ...s, base_url: e.target.value })}
+                placeholder="https://…/v1"
                 spellCheck={false}
-                aria-label="ຄົ້ນຫາ model"
               />
+            </Row>
+            {urlProblem && (
+              <div className="n-sub warn" role="status">
+                <Icon name="warn" size={14} />
+                {urlProblem.text}
+                {urlProblem.fix && (
+                  <>
+                    {" "}
+                    <button type="button" className="link" onClick={() => setS({ ...s, base_url: urlProblem.fix! })}>
+                      ໃຊ້ {urlProblem.fix}
+                    </button>
+                  </>
+                )}
+              </div>
             )}
-            {/* Every model, not only those matching the typed name (a datalist hides the rest). */}
-            <select value={shown.includes(s.model) ? s.model : ""} onChange={(e) => e.target.value && setS({ ...s, model: e.target.value })} aria-label="ເລືອກ model">
-              <option value="">{shown.includes(s.model) ? "" : `— ເລືອກ (${shown.length}) —`}</option>
-              {shown.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-          </div>
+          </More>
         )}
-        <div className="row">
-          <input
-            value={s.model}
-            onChange={(e) => setS({ ...s, model: e.target.value })}
-            placeholder={preset.modelHint}
-            spellCheck={false}
-            aria-label="ຊື່ model (ພິມເອງໄດ້)"
-          />
-          <button type="button" className="icon-btn" onClick={() => loadModels()} disabled={loading} aria-label="ໂຫຼດລາຍຊື່ model" title="ໂຫຼດລາຍຊື່ model">
-            {loading ? "…" : "↻"}
-          </button>
-        </div>
-      </label>
+      </Group>
 
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={s.share_apps}
-          onChange={(e) => setS({ ...s, share_apps: e.target.checked })}
-        />
-        ບອກ AI ວ່າເປີດແອັບຫຍັງຢູ່ (ສະເພາະຊື່ແອັບ)
-      </label>
+      <Group title="ຄວາມເປັນສ່ວນຕົວ">
+        <Row label="ບອກ AI ວ່າເປີດແອັບຫຍັງຢູ່" hint="ສົ່ງສະເພາະຊື່ແອັບ, ບໍ່ສົ່ງເນື້ອຫາ.">
+          <input type="checkbox" checked={s.share_apps} onChange={(e) => setS({ ...s, share_apps: e.target.checked })} />
+        </Row>
+      </Group>
+
+      {!compact && !plan && tier === "high" && (
+        <Group title="ງົບໂມດລະດັບສູງ">
+          <BudgetField />
+        </Group>
+      )}
 
       {/* Above the Save row: that row must stay the last child to stay pinned. */}
       {status && <div className="status">{status}</div>}
@@ -328,7 +348,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
         )}
         <span className="row">
           <button type="button" className="secondary" onClick={test} disabled={testing || !s.model.trim()}>
-            {testing ? "…" : "Test"}
+            {testing ? "…" : "ທົດສອບ"}
           </button>
           <button type="submit" className="primary">
             ບັນທຶກ

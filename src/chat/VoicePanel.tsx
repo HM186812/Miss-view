@@ -11,6 +11,8 @@ import {
   type VoiceView,
 } from "../voice/voice";
 import { MicTest } from "../settings/MicTest";
+import { Group, More, Row } from "../settings/Group";
+import { Icon } from "../settings/noir";
 
 interface Props {
   /** Omitted when embedded in the settings window. */
@@ -99,67 +101,122 @@ export function VoicePanel({ onClose }: Props) {
         )}
       </div>
 
-      <MicTest mic={s.mic} onMic={(mic) => setS({ ...s, mic })} />
+      <Group title="ການຟັງ">
+        <MicTest mic={s.mic} onMic={(mic) => setS({ ...s, mic })} />
+        <Row label="ປຸ່ມກົດຄ້າງເພື່ອເວົ້າ">
+          <input
+            value={s.shortcut}
+            onChange={(e) => setS({ ...s, shortcut: e.target.value })}
+            placeholder="Ctrl+Alt+Space"
+            spellCheck={false}
+          />
+        </Row>
+        <Row wide label="ແປງສຽງເປັນຂໍ້ຄວາມ" hint="ໂມເດວໃນເຄື່ອງ, ບໍ່ຕ້ອງໃຊ້ເນັດ.">
+          <select value={s.asr_model} onChange={(e) => setS({ ...s, asr_model: e.target.value })}>
+            {view.asr.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </Row>
+        {asr && <ModelStatus m={asr} progress={progress[asr.id]} onDownload={download} />}
+      </Group>
 
-      <label>
-        ປຸ່ມກົດຄ້າງເພື່ອເວົ້າ
-        <input
-          value={s.shortcut}
-          onChange={(e) => setS({ ...s, shortcut: e.target.value })}
-          placeholder="Ctrl+Alt+Space"
-          spellCheck={false}
-        />
-      </label>
+      <Group title="ການເວົ້າ">
+        <Row label="ອ່ານຄຳຕອບອອກສຽງ">
+          <input type="checkbox" checked={s.speak} onChange={(e) => setS({ ...s, speak: e.target.checked })} />
+        </Row>
+        <Row wide label="ສຽງເວົ້າ">
+          <select value={s.tts_voice} onChange={(e) => setS({ ...s, tts_voice: e.target.value })}>
+            {view.tts.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+            <option value="elevenlabs">ElevenLabs (cloud, ຕ້ອງມີ key)</option>
+            <option value="">ບໍ່ເວົ້າ</option>
+          </select>
+        </Row>
+        {tts && <ModelStatus m={tts} progress={progress[tts.id]} onDownload={download} />}
+        {tts && !laoByGemini && !tts.langs.includes("lo") && !tts.langs.includes("*") && (
+          <p className="n-sub">ສຽງນີ້ອ່ານພາສາລາວບໍ່ໄດ້: ປະໂຫຍກລາວຈະສະແດງເປັນຂໍ້ຄວາມຢ່າງດຽວ.</p>
+        )}
+        {s.tts_voice === "elevenlabs" && (
+          <>
+            <Row div stack label="ElevenLabs API key">
+              <input
+                type="password"
+                value={elevenKey}
+                onChange={(e) => setElevenKey(e.target.value)}
+                placeholder={view.has_eleven_key ? "•••• ເກັບໄວ້ແລ້ວ" : "ວາງ key ໃສ່ນີ້"}
+                spellCheck={false}
+                aria-label="ElevenLabs API key"
+              />
+              {view.has_eleven_key && (
+                <button type="button" className="text-btn" onClick={() => voice.forgetElevenKey().then(refresh)}>
+                  ລຶບ
+                </button>
+              )}
+            </Row>
+            <Row label="Voice ID">
+              <input value={s.eleven_voice_id} onChange={(e) => setS({ ...s, eleven_voice_id: e.target.value })} spellCheck={false} />
+            </Row>
+          </>
+        )}
+        <Row stack label={`ຄວາມດັງ: ${Math.round(s.volume * 100)}%`}>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={s.volume}
+            onChange={(e) => setS({ ...s, volume: Number(e.target.value) })}
+            aria-label="ຄວາມດັງ"
+          />
+        </Row>
+        {tts && (
+          <More>
+            <Row label="ສຽງທີ" hint="ເລກຂອງຜູ້ເວົ້າໃນໂມເດວ.">
+              <input type="number" min={0} value={s.speaker} onChange={(e) => setS({ ...s, speaker: Number(e.target.value) || 0 })} />
+            </Row>
+            <Row label="ຄວາມໄວ" hint="0.5 ຫາ 2, ປົກກະຕິ 1.">
+              <input
+                type="number"
+                min={0.5}
+                max={2}
+                step={0.1}
+                value={s.speed}
+                onChange={(e) => setS({ ...s, speed: Number(e.target.value) || 1 })}
+              />
+            </Row>
+          </More>
+        )}
+      </Group>
 
-      <label>
-        ຟັງສຽງ (ສຽງ → ຂໍ້ຄວາມ)
-        <select value={s.asr_model} onChange={(e) => setS({ ...s, asr_model: e.target.value })}>
-          {view.asr.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      {asr && <ModelStatus m={asr} progress={progress[asr.id]} onDownload={download} />}
-
-      <label className="check">
-        <input type="checkbox" checked={s.speak} onChange={(e) => setS({ ...s, speak: e.target.checked })} />
-        ອ່ານຄຳຕອບອອກສຽງ
-      </label>
-
-      <label>
-        ສຽງເວົ້າ
-        <select value={s.tts_voice} onChange={(e) => setS({ ...s, tts_voice: e.target.value })}>
-          {view.tts.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-          <option value="elevenlabs">ElevenLabs (cloud, ຕ້ອງມີ key)</option>
-          <option value="">ບໍ່ເວົ້າ</option>
-        </select>
-      </label>
-      {tts && <ModelStatus m={tts} progress={progress[tts.id]} onDownload={download} />}
-      {tts && !laoByGemini && !tts.langs.includes("lo") && !tts.langs.includes("*") && (
-        <div className="muted">ສຽງນີ້ອ່ານພາສາລາວບໍ່ໄດ້ — ປະໂຫຍກລາວຈະສະແດງເປັນຂໍ້ຄວາມຢ່າງດຽວ</div>
-      )}
-
-      <label>
-        ສຽງພາສາລາວ
-        <select value={s.lao_voice} onChange={(e) => setS({ ...s, lao_voice: e.target.value })}>
-          <option value="gemini">Gemini (cloud, ໃຊ້ key Gemini ຈາກໜ້າ ສະໝອງ)</option>
-          <option value="">ບໍ່ອ່ານລາວ (ສະແດງເປັນຂໍ້ຄວາມ)</option>
-        </select>
-      </label>
-      {s.lao_voice === "gemini" && !view.has_gemini_key && (
-        <div className="muted">⚠ ຍັງບໍ່ມີ key Gemini: ໃສ່ໃນ ຕັ້ງຄ່າ → ສະໝອງ (ເລືອກ Google Gemini). key ຟຣີ.</div>
-      )}
-      {s.lao_voice === "gemini" && (
-        <>
-          <div className="row">
-            <label style={{ flex: 1 }}>
-              ສຽງ
+      <Group
+        title="ສຽງພາສາລາວ"
+        note={
+          s.lao_voice === "gemini"
+            ? "ປະໂຫຍກລາວຖືກສົ່ງໄປ Google ເພື່ອເຮັດເປັນສຽງ (free tier ອາດໃຊ້ຂໍ້ມູນເພື່ອປັບປຸງບໍລິການ). ບໍ່ມີເນັດ: ສະແດງເປັນຂໍ້ຄວາມ."
+            : undefined
+        }
+      >
+        <Row wide label="ອ່ານລາວດ້ວຍ">
+          <select value={s.lao_voice} onChange={(e) => setS({ ...s, lao_voice: e.target.value })}>
+            <option value="gemini">Gemini (cloud)</option>
+            <option value="">ບໍ່ອ່ານ (ສະແດງເປັນຂໍ້ຄວາມ)</option>
+          </select>
+        </Row>
+        {s.lao_voice === "gemini" && !view.has_gemini_key && (
+          <p className="n-sub warn">
+            <Icon name="warn" size={14} />
+            ຍັງບໍ່ມີ key Gemini: ໃສ່ໃນໜ້າ ສະໝອງ (ເລືອກ Google Gemini). key ຟຣີ.
+          </p>
+        )}
+        {s.lao_voice === "gemini" && (
+          <>
+            <Row wide label="ສຽງ">
               <select value={s.gemini_voice} onChange={(e) => setS({ ...s, gemini_voice: e.target.value })}>
                 {GEMINI_VOICES.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -167,9 +224,8 @@ export function VoicePanel({ onClose }: Props) {
                   </option>
                 ))}
               </select>
-            </label>
-            <label style={{ flex: 1 }}>
-              Model
+            </Row>
+            <Row wide label="Model">
               <select value={s.gemini_tts_model} onChange={(e) => setS({ ...s, gemini_tts_model: e.target.value })}>
                 {GEMINI_TTS_MODELS.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -177,95 +233,23 @@ export function VoicePanel({ onClose }: Props) {
                   </option>
                 ))}
               </select>
-            </label>
-          </div>
-          <div className="muted">
-            ປະໂຫຍກລາວຖືກສົ່ງໄປ Google ເພື່ອເຮັດເປັນສຽງ (free tier ຂອງ Google ອາດໃຊ້ຂໍ້ມູນເພື່ອປັບປຸງບໍລິການ). ບໍ່ມີເນັດ: ສະແດງເປັນຂໍ້ຄວາມ.
-          </div>
-        </>
-      )}
-
-      {tts && (
-        <div className="row">
-          <label style={{ flex: 1 }}>
-            ສຽງທີ
-            <input
-              type="number"
-              min={0}
-              value={s.speaker}
-              onChange={(e) => setS({ ...s, speaker: Number(e.target.value) || 0 })}
-            />
-          </label>
-          <label style={{ flex: 1 }}>
-            ຄວາມໄວ
-            <input
-              type="number"
-              min={0.5}
-              max={2}
-              step={0.1}
-              value={s.speed}
-              onChange={(e) => setS({ ...s, speed: Number(e.target.value) || 1 })}
-            />
-          </label>
-        </div>
-      )}
-
-      <label>
-        ຄວາມດັງຂອງສຽງນາງ: {Math.round(s.volume * 100)}%
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={s.volume}
-          onChange={(e) => setS({ ...s, volume: Number(e.target.value) })}
-        />
-      </label>
-
-      {s.tts_voice === "elevenlabs" && (
-        <>
-          <label>
-            ElevenLabs API key
-            <div className="row">
-              <input
-                type="password"
-                value={elevenKey}
-                onChange={(e) => setElevenKey(e.target.value)}
-                placeholder={view.has_eleven_key ? "•••• ເກັບໃນ keychain ແລ້ວ" : "ວາງ key ໃສ່ນີ້"}
-                spellCheck={false}
-              />
-              {view.has_eleven_key && (
-                <button
-                  type="button"
-                  className="text-btn"
-                  onClick={() => voice.forgetElevenKey().then(refresh)}
-                >
-                  ລຶບ
-                </button>
-              )}
-            </div>
-          </label>
-          <label>
-            Voice ID
-            <input
-              value={s.eleven_voice_id}
-              onChange={(e) => setS({ ...s, eleven_voice_id: e.target.value })}
-              spellCheck={false}
-            />
-          </label>
-        </>
-      )}
+            </Row>
+          </>
+        )}
+      </Group>
 
       {status && <div className="status">{status}</div>}
 
       <div className="row">
         <span className="row">
           <button type="button" className="text-btn" onClick={() => test(TEST_LINE)}>
-            🔊 ລອງຟັງ
+            <Icon name="speaker" size={14} />
+            ລອງຟັງ
           </button>
           {laoByGemini && (
             <button type="button" className="text-btn" onClick={() => test(TEST_LINE_LAO)}>
-              🔊 ລອງສຽງລາວ
+              <Icon name="speaker" size={14} />
+              ລອງສຽງລາວ
             </button>
           )}
         </span>
@@ -286,21 +270,32 @@ function ModelStatus({
   progress?: DownloadProgress;
   onDownload: (m: ModelView) => void;
 }) {
-  if (m.installed) return <div className="muted">✓ ຢູ່ໃນເຄື່ອງແລ້ວ</div>;
+  if (m.installed)
+    return (
+      <p className="n-sub">
+        <Icon name="check" size={14} />
+        ຢູ່ໃນເຄື່ອງແລ້ວ
+      </p>
+    );
   if (progress) {
     const pct = progress.total ? Math.floor((progress.done / progress.total) * 100) : 0;
     return (
-      <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <div style={{ width: `${pct}%` }} />
-        <span>
-          {formatMB(progress.done)} / {formatMB(progress.total)}
-        </span>
+      <div className="n-sub">
+        <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div style={{ width: `${pct}%` }} />
+          <span>
+            {formatMB(progress.done)} / {formatMB(progress.total)}
+          </span>
+        </div>
       </div>
     );
   }
   return (
-    <button type="button" className="text-btn" style={{ alignSelf: "flex-start" }} onClick={() => onDownload(m)}>
-      ⬇ ດາວໂຫຼດ ({formatMB(m.size)}, ຄັ້ງດຽວ)
-    </button>
+    <div className="n-sub">
+      <button type="button" className="secondary" onClick={() => onDownload(m)}>
+        <Icon name="download" size={14} />
+        ດາວໂຫຼດ ({formatMB(m.size)}, ຄັ້ງດຽວ)
+      </button>
+    </div>
   );
 }

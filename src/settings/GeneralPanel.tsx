@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import { appSettings, type Appearance } from "./api";
 import { findUpdate, installUpdate } from "./update";
+import { Group, Row } from "./Group";
 
 export function GeneralPanel({ onRestartOnboarding }: { onRestartOnboarding: () => void }) {
   const [autostart, setAutostart] = useState(false);
@@ -59,28 +60,37 @@ export function GeneralPanel({ onRestartOnboarding }: { onRestartOnboarding: () 
       <div className="settings-head">
         <strong>ທົ່ວໄປ</strong>
       </div>
-      <label className="check">
-        <input type="checkbox" checked={autostart} onChange={(e) => toggleAutostart(e.target.checked)} />
-        ເປີດ Miss Viwe ພ້ອມ Windows
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={quiet} onChange={(e) => toggleQuiet(e.target.checked)} />
-        ໂໝດງຽບ — ບໍ່ອ່ານອອກສຽງ ແລະ ນັ່ງຢູ່ບ່ອນດຽວ
-      </label>
-      <div className="muted">ຂໍ້ມູນທັງໝົດເກັບໃນເຄື່ອງນີ້. API key ເກັບໃນ Windows Credential Manager, ບໍ່ຢູ່ໃນໄຟລ໌ຕັ້ງຄ່າ.</div>
-      {status && <div className="status">{status}</div>}
-      <div className="row">
-        <span className="muted">ເວີຊັນ {version}</span>
-        <button type="button" className="secondary" onClick={checkNow} disabled={checking}>
-          {checking ? "…" : "ກວດອັບເດດ"}
-        </button>
-      </div>
-      <div className="row">
-        <button type="button" className="text-btn" onClick={onRestartOnboarding}>
-          ເລີ່ມຕັ້ງຄ່າຄັ້ງທຳອິດໃໝ່
-        </button>
-        <span />
-      </div>
+
+      <Group title="ການເລີ່ມຕົ້ນ">
+        <Row label="ເປີດ Miss Viwe ພ້ອມ Windows">
+          <input type="checkbox" checked={autostart} onChange={(e) => toggleAutostart(e.target.checked)} />
+        </Row>
+        <Row label="ໂໝດງຽບ" hint="ບໍ່ອ່ານອອກສຽງ ແລະ ນັ່ງຢູ່ບ່ອນດຽວ. ສະຫຼັບໄດ້ໃນເມນູ tray.">
+          <input type="checkbox" checked={quiet} onChange={(e) => toggleQuiet(e.target.checked)} />
+        </Row>
+      </Group>
+
+      <Group title="ອັບເດດ">
+        <Row div label={version ? `ເວີຊັນ ${version}` : "ເວີຊັນ"} hint="ແອັບກວດເອງຫຼັງເປີດ 15 ວິ, ແລະ ຖາມກ່ອນຕິດຕັ້ງສະເໝີ.">
+          <button type="button" className="secondary" onClick={checkNow} disabled={checking}>
+            {checking ? "…" : "ກວດອັບເດດ"}
+          </button>
+        </Row>
+        {status && (
+          <p className="n-sub" role="status">
+            {status}
+          </p>
+        )}
+      </Group>
+
+      <Group title="ຂໍ້ມູນ">
+        <Row label="ເກັບຢູ່ໃນເຄື່ອງນີ້" hint="API key ເກັບໃນ Windows Credential Manager, ບໍ່ຢູ່ໃນໄຟລ໌ຕັ້ງຄ່າ." />
+        <Row div label="ຕັ້ງຄ່າຄັ້ງທຳອິດໃໝ່" hint="ເປີດຂັ້ນຕອນຕ້ອນຮັບ 3 ຂັ້ນອີກຄັ້ງ.">
+          <button type="button" className="secondary" onClick={onRestartOnboarding}>
+            ເລີ່ມໃໝ່
+          </button>
+        </Row>
+      </Group>
     </div>
   );
 }

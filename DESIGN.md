@@ -31,6 +31,8 @@ Radii: 6px. Shadows only on the floating toast.
 
 - **Side nav:** 156px; rows of icon + label; hover = surface tint; current = white row with black text.
 - **Save row:** sticky at the bottom of each page, hairline above it.
+- **Groups (`Group`, `Row`, `More` in `src/settings/Group.tsx`, styles in `groups.css`):** every page is built from titled groups. A group = 12px 600 silver heading, optional graphite note, then a framed surface panel of rows split by hairlines. A row = label (13px print) + hint (12px graphite) on the left, control on the right (176px column, 210px `wide`, switches take their own width); `stack` puts wide controls (URL, key, model, sliders) under the label. Fields inside a panel use the ground colour so they read as wells. Rarely changed settings fold into `More` ("ຂັ້ນສູງ") at the end of a group. A note that belongs to a row (`.n-sub`: installed, download, warning) follows it with no hairline between. No boxes inside boxes.
+- **Icons in buttons:** drawn line icons from `noir.tsx` (speaker, download, warn, refresh, mic), never emoji.
 - **Buttons:** primary = white fill, black text; secondary = hairline outline; text buttons = silver, underlined. 32px tall.
 - **Switches:** dark track with grey knob; on = white track, black knob.
 - **Inputs/selects:** dark surface, hairline border, white border on focus, custom chevron.
