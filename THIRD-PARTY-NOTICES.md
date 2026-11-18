@@ -11,9 +11,9 @@ From the sherpa-onnx project releases (https://github.com/k2-fsa/sherpa-onnx). E
 - kokoro-en (https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2)
 - silero-vad (https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx)
 
-## npm packages (7)
+## npm packages (95)
 
-Licenses: MIT (3), OFL-1.1 (2), Apache-2.0 OR MIT (1), MIT OR Apache-2.0 (1)
+Licenses: MIT (89), OFL-1.1 (2), MIT OR Apache-2.0 (2), Apache-2.0 OR MIT (1), ISC (1)
 
 | Package | Version | License |
 |---|---|---|
@@ -21,13 +21,101 @@ Licenses: MIT (3), OFL-1.1 (2), Apache-2.0 OR MIT (1), MIT OR Apache-2.0 (1)
 | @fontsource/noto-sans-lao | 5.3.0 | OFL-1.1 |
 | @tauri-apps/api | 2.12.4 | Apache-2.0 OR MIT |
 | @tauri-apps/plugin-opener | 2.7.3 | MIT OR Apache-2.0 |
+| @tauri-apps/plugin-updater | 2.14.1 | MIT OR Apache-2.0 |
+| @types/estree | 1.0.10 | MIT |
+| @types/estree-jsx | 1.0.5 | MIT |
+| @types/hast | 3.0.5 | MIT |
+| @types/mdast | 4.0.4 | MIT |
+| @types/react | 19.3.0 | MIT |
+| @types/unist | 2.0.11 | MIT |
+| @types/unist | 3.0.3 | MIT |
+| @ungap/structured-clone | 1.4.0 | ISC |
+| ccount | 2.0.1 | MIT |
+| character-entities-html4 | 2.1.0 | MIT |
+| character-entities-legacy | 3.0.0 | MIT |
+| character-reference-invalid | 2.0.1 | MIT |
+| comma-separated-tokens | 2.0.3 | MIT |
+| csstype | 3.2.3 | MIT |
+| decode-named-character-reference | 1.3.0 | MIT |
+| dequal | 2.0.3 | MIT |
+| devlop | 1.1.0 | MIT |
+| escape-string-regexp | 5.0.0 | MIT |
+| estree-util-is-identifier-name | 3.0.0 | MIT |
+| hast-util-to-jsx-runtime | 2.3.7 | MIT |
+| hast-util-whitespace | 3.0.0 | MIT |
+| html-url-attributes | 3.0.1 | MIT |
+| inline-style-parser | 0.2.9 | MIT |
+| is-alphabetical | 2.0.1 | MIT |
+| is-alphanumerical | 2.0.1 | MIT |
+| is-decimal | 2.0.1 | MIT |
+| is-hexadecimal | 2.0.1 | MIT |
+| markdown-table | 3.1.0 | MIT |
+| mdast-util-find-and-replace | 3.0.4 | MIT |
+| mdast-util-from-markdown | 2.1.0 | MIT |
+| mdast-util-gfm | 3.1.0 | MIT |
+| mdast-util-gfm-autolink-literal | 2.1.0 | MIT |
+| mdast-util-gfm-footnote | 2.1.0 | MIT |
+| mdast-util-gfm-strikethrough | 2.0.1 | MIT |
+| mdast-util-gfm-table | 2.0.1 | MIT |
+| mdast-util-gfm-task-list-item | 2.0.1 | MIT |
+| mdast-util-mdx-expression | 2.0.1 | MIT |
+| mdast-util-mdx-jsx | 3.2.1 | MIT |
+| mdast-util-mdxjs-esm | 2.0.1 | MIT |
+| mdast-util-to-hast | 13.2.2 | MIT |
+| mdast-util-to-markdown | 2.2.3 | MIT |
+| mdast-util-to-string | 4.0.0 | MIT |
+| micromark-core-commonmark | 2.0.4 | MIT |
+| micromark-extension-gfm | 3.0.0 | MIT |
+| micromark-extension-gfm-autolink-literal | 2.1.0 | MIT |
+| micromark-extension-gfm-footnote | 2.1.0 | MIT |
+| micromark-extension-gfm-strikethrough | 2.1.0 | MIT |
+| micromark-extension-gfm-table | 2.1.2 | MIT |
+| micromark-extension-gfm-tagfilter | 2.0.0 | MIT |
+| micromark-extension-gfm-task-list-item | 2.1.0 | MIT |
+| micromark-factory-destination | 2.0.1 | MIT |
+| micromark-factory-label | 2.0.1 | MIT |
+| micromark-factory-space | 2.1.0 | MIT |
+| micromark-factory-title | 2.0.1 | MIT |
+| micromark-factory-whitespace | 2.0.1 | MIT |
+| micromark-util-character | 2.1.1 | MIT |
+| micromark-util-chunked | 2.0.1 | MIT |
+| micromark-util-classify-character | 2.0.1 | MIT |
+| micromark-util-combine-extensions | 2.0.1 | MIT |
+| micromark-util-edit-map | 1.0.0 | MIT |
+| micromark-util-encode | 2.0.1 | MIT |
+| micromark-util-html-tag-name | 2.0.1 | MIT |
+| micromark-util-normalize-identifier | 2.0.1 | MIT |
+| micromark-util-resolve-all | 2.0.1 | MIT |
+| micromark-util-sanitize-uri | 2.0.1 | MIT |
+| micromark-util-subtokenize | 2.1.0 | MIT |
+| micromark-util-symbol | 2.0.1 | MIT |
+| micromark-util-types | 2.0.3 | MIT |
+| parse-entities | 4.0.2 | MIT |
+| property-information | 7.2.0 | MIT |
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
+| react-markdown | 10.1.0 | MIT |
+| remark-gfm | 4.0.1 | MIT |
+| remark-parse | 11.0.0 | MIT |
+| remark-rehype | 11.1.2 | MIT |
+| remark-stringify | 11.0.0 | MIT |
 | scheduler | 0.28.0 | MIT |
+| space-separated-tokens | 2.0.2 | MIT |
+| stringify-entities | 4.0.4 | MIT |
+| style-to-object | 2.0.2 | MIT |
+| trim-lines | 3.0.1 | MIT |
+| unified | 11.0.5 | MIT |
+| unist-util-is | 6.0.1 | MIT |
+| unist-util-position | 5.0.0 | MIT |
+| unist-util-stringify-position | 4.0.0 | MIT |
+| unist-util-visit | 5.2.0 | MIT |
+| unist-util-visit-parents | 6.1.0 | MIT |
+| vfile | 6.0.3 | MIT |
+| vfile-message | 4.0.4 | MIT |
 
-## Rust crates (696)
+## Rust crates (700)
 
-Licenses: MIT OR Apache-2.0 (297), MIT (171), Apache-2.0 OR MIT (62), Zlib OR Apache-2.0 OR MIT (27), MIT/Apache-2.0 (24), Unicode-3.0 (18), Apache-2.0 (13), Unlicense OR MIT (10), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (8), MPL-2.0 (7), BSD-3-Clause (6), Apache-2.0/MIT (6), MIT OR Apache-2.0 OR Zlib (6), ISC (4), Apache-2.0 OR ISC OR MIT (3), CDLA-Permissive-2.0 (3), CC0-1.0 OR MIT-0 OR Apache-2.0 (2), Zlib (2), MIT OR Zlib OR Apache-2.0 (2), BSD-3-Clause OR Apache-2.0 (2), BSD-3-Clause OR MIT OR Apache-2.0 (2), MIT OR Apache-2.0 OR LGPL-2.1-or-later (2), Unlicense/MIT (2), Apache-2.0 WITH LLVM-exception (2), 0BSD OR MIT OR Apache-2.0 (1), ISC AND (Apache-2.0 OR ISC) (1), ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) (1), BSD-3-Clause AND MIT (1), BSD-3-Clause/MIT (1), Apache-2.0 AND MIT (1), (Apache-2.0 OR MIT) AND BSD-3-Clause (1), Apache-2.0 / MIT (1), bzip2-1.0.6 (1), BSD-2-Clause (1), BSD-2-Clause OR MIT OR Apache-2.0 (1), CC0-1.0 OR MIT-0 (1), Apache-2.0 AND ISC (1), (MIT OR Apache-2.0) AND Unicode-3.0 (1), BSD-3-Clause AND BSD-2-Clause (1)
+Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Apache-2.0 OR MIT (28), MIT/Apache-2.0 (24), Unicode-3.0 (18), Apache-2.0 (13), Unlicense OR MIT (10), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (8), MPL-2.0 (7), BSD-3-Clause (6), Apache-2.0/MIT (6), MIT OR Apache-2.0 OR Zlib (6), ISC (4), Apache-2.0 OR ISC OR MIT (3), CDLA-Permissive-2.0 (3), CC0-1.0 OR MIT-0 OR Apache-2.0 (2), Zlib (2), MIT OR Zlib OR Apache-2.0 (2), BSD-3-Clause OR Apache-2.0 (2), BSD-3-Clause OR MIT OR Apache-2.0 (2), MIT OR Apache-2.0 OR LGPL-2.1-or-later (2), Unlicense/MIT (2), Apache-2.0 WITH LLVM-exception (2), 0BSD OR MIT OR Apache-2.0 (1), ISC AND (Apache-2.0 OR ISC) (1), ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) (1), BSD-3-Clause AND MIT (1), BSD-3-Clause/MIT (1), Apache-2.0 AND MIT (1), (Apache-2.0 OR MIT) AND BSD-3-Clause (1), Apache-2.0 / MIT (1), bzip2-1.0.6 (1), BSD-2-Clause (1), BSD-2-Clause OR MIT OR Apache-2.0 (1), CC0-1.0 OR MIT-0 (1), Apache-2.0 AND ISC (1), (MIT OR Apache-2.0) AND Unicode-3.0 (1), BSD-3-Clause AND BSD-2-Clause (1)
 
 | Package | Version | License |
 |---|---|---|
@@ -324,6 +412,7 @@ Licenses: MIT OR Apache-2.0 (297), MIT (171), Apache-2.0 OR MIT (62), Zlib OR Ap
 | memoffset | 0.9.1 | MIT |
 | mime | 0.3.18 | MIT OR Apache-2.0 |
 | minimal-lexical | 0.2.1 | MIT/Apache-2.0 |
+| minisign-verify | 0.3.0 | MIT |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | mio | 1.2.4 | MIT |
@@ -366,6 +455,7 @@ Licenses: MIT OR Apache-2.0 (297), MIT (171), Apache-2.0 OR MIT (62), Zlib OR Ap
 | objc2-exception-helper | 0.1.1 | Zlib OR Apache-2.0 OR MIT |
 | objc2-foundation | 0.3.2 | MIT |
 | objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
+| objc2-osa-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-security | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-service-management | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
@@ -378,6 +468,7 @@ Licenses: MIT OR Apache-2.0 (297), MIT (171), Apache-2.0 OR MIT (62), Zlib OR Ap
 | option-ext | 0.2.0 | MPL-2.0 |
 | ordered-stream | 0.2.0 | MIT OR Apache-2.0 |
 | os_info | 3.15.0 | MIT |
+| osakit | 0.3.1 | MIT OR Apache-2.0 |
 | pango | 0.18.3 | MIT |
 | pango-sys | 0.18.0 | MIT |
 | parking | 2.2.1 | Apache-2.0 OR MIT |
@@ -536,6 +627,7 @@ Licenses: MIT OR Apache-2.0 (297), MIT (171), Apache-2.0 OR MIT (62), Zlib OR Ap
 | tauri-plugin-global-shortcut | 2.4.1 | Apache-2.0 OR MIT |
 | tauri-plugin-opener | 2.7.3 | Apache-2.0 OR MIT |
 | tauri-plugin-store | 2.5.1 | Apache-2.0 OR MIT |
+| tauri-plugin-updater | 2.14.1 | Apache-2.0 OR MIT |
 | tauri-runtime | 2.12.2 | Apache-2.0 OR MIT |
 | tauri-runtime-wry | 2.12.3 | Apache-2.0 OR MIT |
 | tauri-utils | 2.10.2 | Apache-2.0 OR MIT |

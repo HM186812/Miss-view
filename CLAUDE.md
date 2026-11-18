@@ -15,7 +15,7 @@ A Lao-first AI desktop companion for Windows: a pixel character who walks on the
 
 ```sh
 npm install
-npm run tauri dev        # run the app (character + settings + player windows)
+npm run tauri dev        # run the app (character + settings + player + document windows)
 npm test                 # Vitest: pure UI logic in src/**/*.test.ts
 npx tsc --noEmit         # type-check the UI
 cd src-tauri && cargo test   # Rust unit tests (no network, no keys)
@@ -32,7 +32,7 @@ Rust tests marked `#[ignore]` hit real things (Ollama, mic/speaker models, the s
 
 ## Layout
 
-Three windows share one Vite bundle; `index.html?window=settings|player` picks the root in `src/main.tsx`.
+Four windows share one Vite bundle; `index.html?window=settings|player|doc` picks the root in `src/main.tsx` (the document window loads lazily: it alone needs react-markdown).
 
 ```
 src/
@@ -43,6 +43,7 @@ src/
   voice/               push-to-talk + call mode UI (CallBar)
   tools/               tool permission panel, approval card
   media/               now-playing bar and player window
+  docs/                document window: shows the note/file she just wrote (Markdown, SVG as image, text)
   settings/            settings window (noir), onboarding, skills, usage
   ai/brain.ts          frontend side of the brain commands
 src-tauri/src/
@@ -55,6 +56,7 @@ src-tauri/src/
                        notes (knowledge base), files, input (keyboard), focus
   ledges.rs, perches.rs  window rects, desktop icons, taskbar buttons
   media.rs, settings.rs, skills.rs, news.rs (RSS for get_news)
+  docs.rs              document window: reads only files she wrote this session
 public/sprites, public/cursors   the developer's own art
 ```
 

@@ -1,4 +1,5 @@
 mod brain;
+mod docs;
 mod ledges;
 mod media;
 mod news;
@@ -164,10 +165,15 @@ pub fn run() {
             skills::skills_remove,
             skills::skills_install,
             skills::skills_open_folder,
+            docs::doc_get,
+            docs::doc_recent,
+            docs::doc_open_external,
+            docs::doc_reveal,
+            docs::doc_show,
         ])
-        // Closing the settings window only hides it; the app lives in the tray.
+        // Closing the settings or document window only hides it; the app lives in the tray.
         .on_window_event(|window, event| {
-            if window.label() == "settings" {
+            if window.label() == "settings" || window.label() == docs::WINDOW {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
@@ -178,6 +184,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             let memory = brain::memory::Memory::open(&dir)?;
             app.manage(BrainState::new(memory));
+            app.manage(docs::DocState::default());
             voice::setup(app.handle())?;
             tools::setup(app.handle())?;
             media::setup(app.handle());
@@ -200,6 +207,7 @@ pub fn run() {
             let high_mode = CheckMenuItem::with_id(app, "high_mode", "ໂມດລະດັບສູງ 🔴", true, high, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let chat = MenuItem::with_id(app, "chat", "ລົມ", true, None::<&str>)?;
+            let doc = MenuItem::with_id(app, "doc", "ເອກະສານທີ່ Viwe ຂຽນ", true, None::<&str>)?;
             let stop = MenuItem::with_id(app, "hush", "ຢຸດທຸກຢ່າງ (Ctrl+Alt+P)", true, None::<&str>)?;
             let poses = Submenu::with_items(
                 app,
@@ -214,7 +222,7 @@ pub fn run() {
             )?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "ອອກ", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &high_mode, &sep1, &chat, &stop, &poses, &sep2, &quit])?;
+            let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &high_mode, &sep1, &chat, &doc, &stop, &poses, &sep2, &quit])?;
             app.manage(QuietItem(quiet));
             app.manage(HighModeItem(high_mode));
 
@@ -225,6 +233,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "settings" => settings::open_window(app, None),
+                    "doc" => docs::doc_show(app.clone()),
                     "toggle" => toggle_main(app),
                     "quiet" => {
                         let on = !settings::general(app).quiet;

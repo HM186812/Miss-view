@@ -95,7 +95,8 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
         "read_window" => super::screen_text::read_window(s(input, "window")).map(|t| Output { text: t, image: None }),
         "save_note" => {
             let path = super::notes::save(&super::notes::root(ctx.app)?, s(input, "section"), s(input, "title"), s(input, "content"), ctx.local_time)?;
-            text(format!("Saved to {}", path.display()))
+            crate::docs::wrote(ctx.app, &path);
+            text(format!("Saved to {} (shown to the user in the document window)", path.display()))
         }
         "list_notes" => text(super::notes::list(&super::notes::root(ctx.app)?, s(input, "section"), std::time::SystemTime::now())?),
         "read_note" => text(super::notes::read(&super::notes::root(ctx.app)?, s(input, "name"))?),
@@ -109,7 +110,10 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
         "list_folder" => text(super::files::list_folder(&user_path(ctx.app, s(input, "path"))?)?),
         "write_file" => {
             let overwrite = input.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
-            text(super::files::write_file(&user_path(ctx.app, s(input, "path"))?, s(input, "content"), overwrite, &data_dir(ctx.app)?)?)
+            let path = user_path(ctx.app, s(input, "path"))?;
+            let done = super::files::write_file(&path, s(input, "content"), overwrite, &data_dir(ctx.app)?)?;
+            crate::docs::wrote(ctx.app, &path);
+            text(done)
         }
         "install_skill" => text(crate::skills::install_text(
             ctx.app,

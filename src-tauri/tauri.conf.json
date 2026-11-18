@@ -39,6 +39,20 @@
         "skipTaskbar": false
       },
       {
+        "label": "doc",
+        "title": "Miss Viwe — ເອກະສານ",
+        "url": "index.html?window=doc",
+        "width": 560,
+        "height": 680,
+        "minWidth": 380,
+        "minHeight": 320,
+        "center": true,
+        "visible": false,
+        "resizable": true,
+        "decorations": true,
+        "skipTaskbar": false
+      },
+      {
         "label": "player",
         "title": "Miss Viwe — ເພງ",
         "url": "index.html?window=player",
