@@ -22,7 +22,7 @@ pub struct SubscriptionProvider {
 #[async_trait::async_trait]
 impl Provider for SubscriptionProvider {
     async fn chat(&self, req: ChatRequest, on_chunk: &(dyn Fn(String) + Send + Sync)) -> anyhow::Result<ChatReply> {
-        // Tools in `req` are ignored on purpose: these brains only chat (for now).
+        // Tools in `req` are offered via the system prompt and parsed from `<tool_call>` tags.
         if req.messages.iter().any(|m| !m.images.is_empty()) {
             return Err(BrainError::ImagesUnsupported.into());
         }
@@ -32,6 +32,7 @@ impl Provider for SubscriptionProvider {
         let files = RunFiles::in_dir(&dir.0);
         std::fs::write(&files.system, agent_cli::system_text(&req))?;
         args.extend(agent_cli::args(self.kind, &self.model, &files));
+        let has_tools = !req.tools.is_empty();
         let run = Run {
             kind: self.kind,
             program,
@@ -41,7 +42,11 @@ impl Provider for SubscriptionProvider {
             stdin: agent_cli::stdin_text(self.kind, &req),
             quiet: Duration::from_secs(QUIET_SECS),
         };
-        run_cli(&run, on_chunk).await
+        let mut reply = run_cli(&run, on_chunk).await?;
+        if !has_tools {
+            reply.calls.clear();
+        }
+        Ok(reply)
     }
 }
 
@@ -140,6 +145,7 @@ pub async fn run_cli(run: &Run, on_chunk: &(dyn Fn(String) + Send + Sync)) -> an
         eprintln!("{} gave no answer: {said}", cli.name());
         return Err(BrainError::AgentCli(agent_cli::classify(cli, &said)).into());
     }
+    reply.calls = agent_cli::extract_tool_calls(&reply.text);
     Ok(reply)
 }
 
@@ -288,5 +294,17 @@ mod tests {
         let reply = tauri::async_runtime::block_on(p.chat(req, &|c| print!("{c}"))).unwrap();
         println!("\n{:?}", reply.usage);
         assert!(!reply.text.trim().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn extracts_tool_calls_from_cli_reply() {
+        let (run, _d) = fake(
+            Kind::CodexCli,
+            "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"ດຽວເບິ່ງໂມງໃຫ້ <tool_call>{\\\"name\\\":\\\"get_time\\\",\\\"arguments\\\":{}}</tool_call>\"}}\n",
+        );
+        let reply = go(&run, &|_| {}).unwrap();
+        assert_eq!(reply.calls.len(), 1);
+        assert_eq!(reply.calls[0].name, "get_time");
     }
 }

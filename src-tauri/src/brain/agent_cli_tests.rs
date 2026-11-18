@@ -1,5 +1,6 @@
 use super::*;
-use crate::brain::{ChatRequest, Msg, Role};
+use crate::brain::{ChatRequest, Msg, Role, ToolResult, ToolSpec};
+use serde_json::json;
 
 fn req() -> ChatRequest {
     ChatRequest {
@@ -16,7 +17,7 @@ fn ids_round_trip_and_api_providers_are_not_subscriptions() {
     for id in IDS {
         assert!(is_subscription(id));
     }
-    for id in ["anthropic", "gemini", "gemini-cli", "ollama", "openai", "antigravity", ""] {
+    for id in ["anthropic", "gemini", "gemini-cli", "ollama", "openai", ""] {
         assert!(!is_subscription(id), "{id}");
     }
 }
@@ -57,6 +58,11 @@ fn flags_switch_every_cli_tool_off_and_carry_no_user_text() {
     assert_eq!(pair(&claude, "--model").as_deref(), Some("opus"));
     assert!(claude.contains(&"--strict-mcp-config".to_string()) && claude.contains(&"--safe-mode".to_string()));
 
+    let agy = args(Kind::Antigravity, "gemini-4-argon-high", &f);
+    assert!(agy.contains(&"--sandbox".to_string()) && agy.contains(&"--disable-slash-commands".to_string()));
+    assert_eq!(pair(&agy, "--output-format").as_deref(), Some("stream-json"));
+    assert_eq!(pair(&agy, "--model").as_deref(), Some("gemini-4-argon-high"));
+
     let codex = args(Kind::CodexCli, "default", &f);
     assert_eq!(pair(&codex, "--sandbox").as_deref(), Some("read-only"));
     for feat in ["shell_tool", "unified_exec", "code_mode_host", "multi_agent", "computer_use", "apps", "plugins"] {
@@ -64,9 +70,34 @@ fn flags_switch_every_cli_tool_off_and_carry_no_user_text() {
     }
     assert_eq!(codex.last().map(String::as_str), Some("-"), "prompt from stdin");
     assert!(!codex.iter().any(|a| a.contains("dangerously")));
-    for a in claude.iter().chain(&codex) {
+    for a in claude.iter().chain(&agy).chain(&codex) {
         assert!(!a.contains("Viwe") && !a.contains("ສະບາຍດີ"));
     }
+}
+
+#[test]
+fn agy_events() {
+    let p = |l| parse_line(Kind::Antigravity, l);
+    assert_eq!(
+        p(r#"{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input"}}"#),
+        Event::Ignore
+    );
+    assert_eq!(
+        p(r#"{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"ສະບາຍດີ"}}"#),
+        Event::Text("ສະບາຍດີ".into())
+    );
+    assert_eq!(
+        p(r#"{"event":"step_update","step_update":{"step_index":1,"step_type":"planner_response","tool_calls":[{"name":"run_command"}]}}"#),
+        Event::Tool("tool_calls".into())
+    );
+    assert_eq!(
+        p(r#"{"event":"step_update","step_update":{"step_index":1,"step_type":"tool_execution"}}"#),
+        Event::Tool("tool_execution".into())
+    );
+    assert!(matches!(
+        p(r#"{"event":"result","result":{"status":"SUCCESS","response":"ສະບາຍດີ","usage":{"input_tokens":100,"output_tokens":4,"cache_read_tokens":20}}}"#),
+        Event::Usage(Usage { input: 100, output: 4, cache_read: 20, .. })
+    ));
 }
 
 // Lines below are real output (shortened) from codex-cli 0.159
@@ -120,4 +151,53 @@ fn failures_are_sorted_into_plain_kinds() {
     assert!(classify(Kind::CodexCli, "You've hit your usage limit. Try again at 4:12 PM.").starts_with("limit|Codex|"));
     assert!(classify(Kind::CodexCli, "exit code: 2").starts_with("failed|"));
     assert_eq!(error_detail("tool", Kind::CodexCli, "a\nb"), "tool|Codex|a b");
+}
+
+#[test]
+fn prompt_includes_tools_and_tool_results_when_tools_are_offered() {
+    let mut r = req();
+    r.tools.push(ToolSpec {
+        name: "get_time".into(),
+        description: "Get the current time.".into(),
+        schema: json!({"type":"object","properties":{}}),
+    });
+    let sys = system_text(&r);
+    assert!(sys.contains(TOOL_NOTE));
+    assert!(sys.contains("<tools>") && sys.contains("get_time: Get the current time."));
+    assert!(!sys.contains(CHAT_ONLY_NOTE));
+
+    let mut asst = Msg::new(Role::Assistant, "");
+    asst.calls.push(ToolCall {
+        id: "plan_call_1".into(),
+        name: "get_time".into(),
+        input: Ok(json!({})),
+    });
+    let mut res = Msg::new(Role::User, "");
+    res.results.push(ToolResult {
+        call_id: "plan_call_1".into(),
+        text: "20:30".into(),
+        image: None,
+        is_error: false,
+    });
+    r.messages.push(asst);
+    r.messages.push(res);
+
+    let t = transcript(&r);
+    assert!(t.contains("<tool_call>{\"arguments\":{},\"name\":\"get_time\"}</tool_call>") || t.contains("<tool_call>{\"name\":\"get_time\",\"arguments\":{}}</tool_call>"));
+    assert!(t.contains("### Tool results (now)\n<tool_result id=\"plan_call_1\" status=\"ok\">\n20:30\n</tool_result>"));
+    assert!(t.contains("Continue from the tool results above"));
+}
+
+#[test]
+fn extracts_valid_and_fenced_tool_calls() {
+    let text = "ດຽວຊອກໃຫ້ <tool_call>{\"name\":\"open_website\",\"arguments\":{\"url\":\"https://example.com\"}}</tool_call>\n\
+                <tool_call>```json\n{\"name\":\"get_time\",\"arguments\":{}}\n```</tool_call>";
+    let calls = extract_tool_calls(text);
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].id, "plan_call_1");
+    assert_eq!(calls[0].name, "open_website");
+    assert_eq!(calls[0].input, Ok(json!({"url": "https://example.com"})));
+    assert_eq!(calls[1].id, "plan_call_2");
+    assert_eq!(calls[1].name, "get_time");
+    assert_eq!(calls[1].input, Ok(json!({})));
 }

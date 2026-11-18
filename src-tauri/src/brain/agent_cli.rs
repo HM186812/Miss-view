@@ -1,6 +1,5 @@
 //! Monthly-plan "brains": the agent CLIs the user is already logged in to
-//! (Claude Code, Codex), used as a plain text brain. (Gemini CLI is left out:
-//! since 18 June 2026 Google serves its plans only through Antigravity.)
+//! (Antigravity, Claude Code, Codex), used with Miss Viwe's own tools.
 //!
 //! Safety: the CLI must never act on its own (that would skip the approval
 //! card, the stop key and every refusal rule). So each one runs with its own
@@ -13,21 +12,23 @@
 //! CLI's JSON events and how to explain its errors.
 
 use super::usage::Usage;
-use super::{ChatRequest, Role};
+use super::{ChatRequest, Role, ToolCall, ToolSpec};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Antigravity,
     ClaudeCli,
     CodexCli,
 }
 
-pub const IDS: &[&str] = &["claude-cli", "codex-cli"];
+pub const IDS: &[&str] = &["antigravity", "claude-cli", "codex-cli"];
 
 impl Kind {
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
+            "antigravity" => Some(Self::Antigravity),
             "claude-cli" => Some(Self::ClaudeCli),
             "codex-cli" => Some(Self::CodexCli),
             _ => None,
@@ -37,6 +38,7 @@ impl Kind {
     /// Name shown in errors.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Antigravity => "Antigravity",
             Self::ClaudeCli => "Claude Code",
             Self::CodexCli => "Codex",
         }
@@ -45,6 +47,15 @@ impl Kind {
     /// Model choices for the settings picker ("default" = the CLI's own choice).
     pub fn models(self) -> Vec<String> {
         let list: &[&str] = match self {
+            Self::Antigravity => &[
+                "default", "gemini-pro-orchestrator-g1-pro",
+                "gemini-4-argon-high", "gemini-4-argon-medium", "gemini-4-argon-low",
+                "gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
+                "gemini-3.8-flash-high", "gemini-3.8-flash-medium", "gemini-3.8-flash-low",
+                "claude-opus-5-5-high", "claude-opus-5-5-medium", "claude-opus-5-5-low",
+                "claude-sonnet-5-5-high", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-low",
+                "gpt-oss-120b-medium",
+            ],
             // Aliases from code.claude.com/docs/en/cli-reference (--model).
             Self::ClaudeCli => &["default", "opus", "sonnet", "haiku", "fable"],
             Self::CodexCli => &["default"],
@@ -69,15 +80,39 @@ pub fn model_arg(model: &str) -> Option<String> {
 
 // ------------------------------------------------------------------ prompt
 
-/// Told to the model on every request through these brains.
+/// Told to the model when no tools are offered.
 pub const CHAT_ONLY_NOTE: &str = "This brain is connected through a chat-only link: you cannot use any tools right now \
 (no opening apps, files, notes, memory, the web or the screen). Never say you did an action. If the user asks for one, \
 say in one short sentence that this brain can only chat for now, and that an API brain in Settings can do it.";
 
-/// System text: persona + memory + the chat-only note.
+/// Told to the model when Miss Viwe's permissioned tools are offered.
+pub const TOOL_NOTE: &str = "# Tool use\n\
+To use one of Miss Viwe's tools on the user's computer, output a <tool_call> tag containing a JSON object with \"name\" and \"arguments\":\n\
+<tool_call>{\"name\":\"tool_name\",\"arguments\":{}}</tool_call>\n\
+- You may write a short sentence for the user before <tool_call>, or output only <tool_call> tags.\n\
+- After <tool_call>, stop and wait for <tool_result> in the next turn before claiming the action worked.\n\
+- Only call tools listed in <tools> below, with arguments matching their JSON schema.";
+
+pub fn tools_prompt(tools: &[ToolSpec]) -> String {
+    let mut out = String::from(TOOL_NOTE);
+    out.push_str("\n\n<tools>\n");
+    for t in tools {
+        let schema = serde_json::to_string(&t.schema).unwrap_or_else(|_| "{}".into());
+        out.push_str(&format!("- {}: {}\n  parameters: {schema}\n", t.name, t.description));
+    }
+    out.push_str("</tools>");
+    out
+}
+
+/// System text: persona + memory + tool instructions (or chat-only note).
 pub fn system_text(req: &ChatRequest) -> String {
     let mut s = req.system_stable.clone();
-    for part in [req.system_memory.as_str(), CHAT_ONLY_NOTE] {
+    let mode_note = if req.tools.is_empty() {
+        CHAT_ONLY_NOTE.to_string()
+    } else {
+        tools_prompt(&req.tools)
+    };
+    for part in [req.system_memory.as_str(), mode_note.as_str()] {
         if !part.trim().is_empty() {
             s.push_str("\n\n");
             s.push_str(part);
@@ -91,23 +126,93 @@ pub fn transcript(req: &ChatRequest) -> String {
     let mut out = String::new();
     let last = req.messages.len().saturating_sub(1);
     for (i, m) in req.messages.iter().enumerate() {
+        if !m.results.is_empty() {
+            let who = if i == last { "Tool results (now)" } else { "Tool results" };
+            let mut body = String::new();
+            for r in &m.results {
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                let status = if r.is_error { "error" } else { "ok" };
+                body.push_str(&format!("<tool_result id=\"{}\" status=\"{status}\">\n{}\n</tool_result>", r.call_id, r.text.trim()));
+            }
+            out.push_str(&format!("### {who}\n{body}\n\n"));
+            continue;
+        }
         let who = match (m.role, i == last) {
             (Role::User, true) => "User (now)",
             (Role::User, false) => "User",
             (Role::Assistant, _) => "You",
         };
-        out.push_str(&format!("### {who}\n{}\n\n", m.content.trim()));
+        let mut body = m.content.trim().to_string();
+        if m.role == Role::Assistant && !m.calls.is_empty() && !body.contains("<tool_call>") {
+            for c in &m.calls {
+                let args = match &c.input {
+                    Ok(v) => v.clone(),
+                    Err(raw) => Value::String(raw.clone()),
+                };
+                let call_json = serde_json::json!({ "name": c.name, "arguments": args });
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                body.push_str(&format!("<tool_call>{call_json}</tool_call>"));
+            }
+        }
+        out.push_str(&format!("### {who}\n{body}\n\n"));
     }
-    out.push_str("Reply to the last user message only, in character, as plain text.");
+    if req.messages.last().is_some_and(|m| !m.results.is_empty()) {
+        out.push_str("Continue from the tool results above: call another tool with <tool_call> if needed, or reply to the user in character, as plain text.");
+    } else {
+        out.push_str("Reply to the last user message only, in character, as plain text.");
+    }
     out
 }
 
-/// What goes to stdin. Codex has no system-prompt option, so it gets the
-/// system text first, marked off.
+fn strip_code_fence(s: &str) -> &str {
+    let s = s.trim();
+    let Some(after_open) = s.strip_prefix("```") else { return s; };
+    let after_lang = after_open.find('\n').map(|i| &after_open[i + 1..]).unwrap_or(after_open);
+    after_lang.strip_suffix("```").unwrap_or(after_lang).trim()
+}
+
+/// Extract structured `<tool_call>{"name":...,"arguments":...}</tool_call>` blocks from a CLI reply.
+pub fn extract_tool_calls(text: &str) -> Vec<ToolCall> {
+    let mut calls = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<tool_call>") {
+        let after = &rest[start + "<tool_call>".len()..];
+        let Some(end) = after.find("</tool_call>") else { break; };
+        let raw = strip_code_fence(&after[..end]);
+        rest = &after[end + "</tool_call>".len()..];
+        let Ok(v) = serde_json::from_str::<Value>(raw) else { continue; };
+        let Some(name) = v.get("name").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        let args_val = v
+            .get("arguments")
+            .or_else(|| v.get("input"))
+            .or_else(|| v.get("parameters"))
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let input = match args_val {
+            Value::String(s) => serde_json::from_str::<Value>(&s).map_err(|_| s),
+            other => Ok(other),
+        };
+        calls.push(ToolCall {
+            id: format!("plan_call_{}", calls.len() + 1),
+            name: name.to_string(),
+            input,
+        });
+    }
+    calls
+}
+
+/// What goes to stdin. Codex and Antigravity have no system-prompt option, so
+/// they get the system text first, marked off.
 pub fn stdin_text(kind: Kind, req: &ChatRequest) -> String {
     match kind {
-        Kind::CodexCli => format!("<instructions>\n{}\n</instructions>\n\n{}", system_text(req), transcript(req)),
-        _ => transcript(req),
+        Kind::Antigravity | Kind::CodexCli => format!("<instructions>\n{}\n</instructions>\n\n{}", system_text(req), transcript(req)),
+        Kind::ClaudeCli => transcript(req),
     }
 }
 
@@ -156,6 +261,9 @@ pub fn args(kind: Kind, model: &str, f: &RunFiles) -> Vec<String> {
     let mut a: Vec<String> = Vec::new();
     let mut push = |xs: &[&str]| a.extend(xs.iter().map(|s| s.to_string()));
     match kind {
+        Kind::Antigravity => {
+            push(&["--input-format", "text", "--output-format", "stream-json", "--disable-slash-commands", "--sandbox"]);
+        }
         Kind::ClaudeCli => {
             push(&["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
             // No built-in tools, no MCP, no skills/hooks/CLAUDE.md, one turn.
@@ -198,6 +306,8 @@ pub fn program(kind: Kind) -> Option<(PathBuf, Vec<String>)> {
         script.is_file().then(|| (node, vec![script.to_string_lossy().into_owned()]))
     };
     match kind {
+        Kind::Antigravity => exe("agy", home.map(|h| h.join(".gemini").join("bin").join("agy.exe")))
+            .map(|p| (p, Vec::new())),
         Kind::ClaudeCli => exe("claude", home.map(|h| h.join(".local").join("bin").join("claude.exe")))
             .map(|p| (p, Vec::new()))
             .or_else(|| npm(r"@anthropic-ai\claude-code\cli.js")),
@@ -239,8 +349,50 @@ fn n(v: &Value, ptr: &str) -> u64 {
 pub fn parse_line(kind: Kind, line: &str) -> Event {
     let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return Event::Ignore };
     match kind {
+        Kind::Antigravity => agy_event(&v),
         Kind::ClaudeCli => claude_event(&v),
         Kind::CodexCli => codex_event(&v),
+    }
+}
+
+fn agy_event(v: &Value) -> Event {
+    match s(v, "/event").as_str() {
+        "step_update" => {
+            let st = s(v, "/step_update/step_type");
+            if v.pointer("/step_update/tool_calls").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+                return Event::Tool("tool_calls".into());
+            }
+            match st.as_str() {
+                "" | "user_input" => Event::Ignore,
+                "agent_response" | "planner_response" => {
+                    let d = s(v, "/step_update/text_delta");
+                    if d.is_empty() { Event::Ignore } else { Event::Text(d) }
+                }
+                other => Event::Tool(other.to_string()),
+            }
+        }
+        "result" => {
+            let status = s(v, "/result/status");
+            if status.eq_ignore_ascii_case("error") || !s(v, "/result/error").is_empty() {
+                let err = s(v, "/result/error");
+                return Event::Error(if err.is_empty() { s(v, "/result/response") } else { err });
+            }
+            if v.pointer("/result/usage").is_some() {
+                return Event::Usage(Usage {
+                    input: n(v, "/result/usage/input_tokens"),
+                    output: n(v, "/result/usage/output_tokens"),
+                    cache_read: n(v, "/result/usage/cache_read_tokens"),
+                    cache_write: 0,
+                });
+            }
+            let resp = s(v, "/result/response");
+            if resp.is_empty() { Event::Ignore } else { Event::Final(resp) }
+        }
+        "error" => {
+            let msg = s(v, "/error/message");
+            Event::Error(if msg.is_empty() { s(v, "/message") } else { msg })
+        }
+        _ => Event::Ignore,
     }
 }
 

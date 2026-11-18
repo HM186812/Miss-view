@@ -143,7 +143,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
     try {
       await brain.saveSettings({ ...s, base_url: s.base_url.trim(), model: s.model.trim() }, key, tier);
       const caps = await brain.caps();
-      setStatus(plan ? "ບັນທຶກແລ້ວ ✓ (ແພັກເກັດ: ລົມໄດ້ຢ່າງດຽວ)" : caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກແລ້ວ ✓");
+      setStatus(caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກແລ້ວ ✓");
       onSaved(caps);
     } catch (err) {
       setStatus(`ບັນທຶກບໍ່ໄດ້: ${String(err)}`);
@@ -201,8 +201,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
         </select>
         {plan && (
           <span className="muted url-hint">
-            ໃຊ້ແພັກເກັດລາຍເດືອນທີ່ເຈົ້າມີ, ບໍ່ຕ້ອງໃຊ້ API key ແລະ ບໍ່ເສຍຄ່າ API. ຕອນນີ້ລົມໄດ້ຢ່າງດຽວ:
-            ຍັງສັ່ງງານ (ເປີດແອັບ, ໄຟລ໌, ໜ້າຈໍ) ບໍ່ໄດ້, ແລະ ຕອບຊ້າກວ່າ API ປະມານ 5–10 ວິ.
+            ໃຊ້ແພັກເກັດລາຍເດືອນທີ່ເຈົ້າມີ, ບໍ່ຕ້ອງໃຊ້ API key ແລະ ບໍ່ເສຍຄ່າ API. ສາມາດລົມ ແລະ ສັ່ງງານເຄື່ອງມືຂອງ Miss Viwe ໄດ້ຄົບ (ຕອບຊ້າກວ່າ API ປະມານ 5–10 ວິ).
           </span>
         )}
       </label>

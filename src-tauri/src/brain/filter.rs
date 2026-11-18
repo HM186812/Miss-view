@@ -1,9 +1,12 @@
 //! Cleans streamed text before it reaches the speech bubble:
-//! hides `<think>…</think>` (local reasoning models) and pulls out
-//! `[pose:NAME]` action tags.
+//! hides `<think>…</think>` (local reasoning models), hides
+//! `<tool_call>…</tool_call>` (structured tool calls from CLI brains) and
+//! pulls out `[pose:NAME]` action tags.
 
 const THINK_OPEN: &str = "<think>";
 const THINK_CLOSE: &str = "</think>";
+const TOOL_OPEN: &str = "<tool_call>";
+const TOOL_CLOSE: &str = "</tool_call>";
 const POSE_OPEN: &str = "[pose:";
 /// A "[pose:" with no "]" within this many bytes is treated as plain text.
 const MAX_TAG: usize = 32;
@@ -11,7 +14,7 @@ const MAX_TAG: usize = 32;
 #[derive(Default)]
 pub struct ReplyFilter {
     pending: String,
-    in_think: bool,
+    hide_until: Option<&'static str>,
     pub pose: Option<String>,
 }
 
@@ -35,25 +38,23 @@ impl ReplyFilter {
         self.pending.push_str(chunk);
         let mut out = String::new();
         loop {
-            if self.in_think {
-                if let Some(i) = self.pending.find(THINK_CLOSE) {
-                    self.pending.drain(..i + THINK_CLOSE.len());
-                    self.in_think = false;
+            if let Some(close) = self.hide_until {
+                if let Some(i) = self.pending.find(close) {
+                    self.pending.drain(..i + close.len());
+                    self.hide_until = None;
                     continue;
                 }
-                let keep = partial_marker_len(&self.pending, &[THINK_CLOSE]);
+                let keep = partial_marker_len(&self.pending, &[close]);
                 self.pending.drain(..self.pending.len() - keep);
                 return out;
             }
 
-            let think = self.pending.find(THINK_OPEN);
-            let pose = self.pending.find(POSE_OPEN);
-            let next = match (think, pose) {
-                (Some(t), Some(p)) => Some(t.min(p)),
-                (a, b) => a.or(b),
-            };
+            let next = [THINK_OPEN, TOOL_OPEN, POSE_OPEN]
+                .into_iter()
+                .filter_map(|m| self.pending.find(m))
+                .min();
             let Some(i) = next else {
-                let keep = partial_marker_len(&self.pending, &[THINK_OPEN, POSE_OPEN]);
+                let keep = partial_marker_len(&self.pending, &[THINK_OPEN, TOOL_OPEN, POSE_OPEN]);
                 let cut = self.pending.len() - keep;
                 out.extend(self.pending.drain(..cut));
                 return out;
@@ -62,7 +63,12 @@ impl ReplyFilter {
 
             if self.pending.starts_with(THINK_OPEN) {
                 self.pending.drain(..THINK_OPEN.len());
-                self.in_think = true;
+                self.hide_until = Some(THINK_CLOSE);
+                continue;
+            }
+            if self.pending.starts_with(TOOL_OPEN) {
+                self.pending.drain(..TOOL_OPEN.len());
+                self.hide_until = Some(TOOL_CLOSE);
                 continue;
             }
             // A pose tag: wait for its closing bracket.
@@ -83,9 +89,9 @@ impl ReplyFilter {
         }
     }
 
-    /// End of stream: whatever is left (unless inside an unclosed think block).
+    /// End of stream: whatever is left (unless inside an unclosed hidden block).
     pub fn finish(&mut self) -> String {
-        if self.in_think {
+        if self.hide_until.is_some() {
             self.pending.clear();
             return String::new();
         }
@@ -156,5 +162,17 @@ YouTube ເປີດແລ້ວ! [pose:dance]");
     #[test]
     fn unclosed_think_is_dropped() {
         assert_eq!(run(&["hi <think>still thinking"]).0, "hi ");
+    }
+
+    #[test]
+    fn hides_tool_call_blocks_split_across_chunks() {
+        let (text, pose) = run(&[
+            "ດຽວເບິ່ງໃຫ້ <tool_",
+            "call>{\"name\":\"get_time\",",
+            "\"arguments\":{}}</tool_c",
+            "all> ແລ້ວໆ! [pose:dance]",
+        ]);
+        assert_eq!(text, "ດຽວເບິ່ງໃຫ້  ແລ້ວໆ! ");
+        assert_eq!(pose.as_deref(), Some("dance"));
     }
 }

@@ -19,8 +19,17 @@ export interface Preset {
   group?: "subscription" | "api" | "local";
 }
 
-/** Monthly plans used through the agent CLI the user is logged in to (chat only, for now). */
+/** Monthly plans used through the agent CLI the user is logged in to. */
 export const SUBSCRIPTION_PRESETS: Preset[] = [
+  {
+    id: "antigravity",
+    label: "Google Antigravity (CLI)",
+    baseUrl: "local://antigravity",
+    needsKey: false,
+    defaultModel: "gemini-pro-orchestrator-g1-pro",
+    modelHint: "gemini-pro-orchestrator-g1-pro, gemini-4-argon-high, gemini-3.8-flash-high",
+    group: "subscription",
+  },
   {
     id: "claude-cli",
     label: "Claude (Claude Code CLI)",
@@ -74,6 +83,7 @@ export function isSubscription(provider: string): boolean {
 
 /** How to set each CLI up, shown under the provider list. */
 export const SUBSCRIPTION_SETUP: Record<string, string> = {
+  "antigravity": "ຕິດຕັ້ງ Antigravity CLI (agy) ແລ້ວພິມ agy ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ Google ເທື່ອດຽວ.",
   "claude-cli": "ຕິດຕັ້ງ Claude Code ແລ້ວພິມ claude ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ Claude ເທື່ອດຽວ.",
   "codex-cli": "ພິມ codex login ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ ChatGPT ເທື່ອດຽວ.",
 };

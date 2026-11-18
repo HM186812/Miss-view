@@ -38,6 +38,7 @@ fn kind(provider: &str) -> Result<Kind, String> {
 
 fn status_args(k: Kind) -> &'static [&'static str] {
     match k {
+        Kind::Antigravity => &["models"],
         Kind::ClaudeCli => &["auth", "status"],
         Kind::CodexCli => &["login", "status"],
     }
@@ -45,6 +46,7 @@ fn status_args(k: Kind) -> &'static [&'static str] {
 
 fn login_args(k: Kind) -> &'static [&'static str] {
     match k {
+        Kind::Antigravity => &[],
         Kind::ClaudeCli => &["auth", "login"],
         Kind::CodexCli => &["login"],
     }
@@ -52,6 +54,7 @@ fn login_args(k: Kind) -> &'static [&'static str] {
 
 fn logout_args(k: Kind) -> &'static [&'static str] {
     match k {
+        Kind::Antigravity => &[],
         Kind::ClaudeCli => &["auth", "logout"],
         Kind::CodexCli => &["logout"],
     }
@@ -97,6 +100,21 @@ pub fn parse_codex(out: &str) -> AccountStatus {
     AccountStatus { installed: true, logged_in: method != "none", method: method.into(), email: None, plan: None }
 }
 
+/// `%USERPROFILE%\.gemini\google_accounts.json` (`{"active": "user@gmail.com"}`).
+pub fn parse_agy_accounts(json_text: &str) -> AccountStatus {
+    let v: Value = serde_json::from_str(json_text.trim()).unwrap_or_default();
+    match first_str(&v, &["/active"]) {
+        Some(email) => AccountStatus {
+            installed: true,
+            logged_in: true,
+            method: "plan".into(),
+            email: Some(email),
+            plan: Some("Antigravity".into()),
+        },
+        None => AccountStatus { installed: true, method: "none".into(), ..Default::default() },
+    }
+}
+
 /// The first web address in a line (the sign-in page, if the browser didn't open).
 pub fn find_url(line: &str) -> Option<String> {
     let start = line.find("https://")?;
@@ -128,8 +146,31 @@ async fn status(k: Kind) -> AccountStatus {
     if agent_cli::program(k).is_none() {
         return AccountStatus { method: "none".into(), ..Default::default() };
     }
+    if k == Kind::Antigravity {
+        let Some(home) = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from) else {
+            return AccountStatus { installed: true, method: "none".into(), ..Default::default() };
+        };
+        let gemini_dir = home.join(".gemini");
+        if let Ok(text) = std::fs::read_to_string(gemini_dir.join("google_accounts.json")) {
+            let s = parse_agy_accounts(&text);
+            if s.logged_in {
+                return s;
+            }
+        }
+        if gemini_dir.join("antigravity-cli").join("installation_id").is_file() {
+            return AccountStatus {
+                installed: true,
+                logged_in: true,
+                method: "plan".into(),
+                email: None,
+                plan: Some("Antigravity".into()),
+            };
+        }
+        return AccountStatus { installed: true, method: "none".into(), ..Default::default() };
+    }
     match quick(k, status_args(k)).await {
         Ok((ok, out, err)) => match k {
+            Kind::Antigravity => AccountStatus { installed: true, method: "none".into(), ..Default::default() },
             Kind::ClaudeCli => parse_claude(&out, ok),
             // Codex may print it on either stream.
             Kind::CodexCli => parse_codex(&format!("{out}\n{err}")),
@@ -152,6 +193,9 @@ pub async fn plan_account(provider: String) -> Result<AccountStatus, String> {
 #[tauri::command]
 pub async fn plan_login(app: AppHandle, state: State<'_, LoginState>, provider: String) -> Result<AccountStatus, String> {
     let k = kind(&provider)?;
+    if k == Kind::Antigravity {
+        return Err("ກະລຸນາ login ຫຼື ປ່ຽນບັນຊີຜ່ານແອັບ Antigravity (ຫຼື ພິມ agy ໃນ terminal)".into());
+    }
     let mut child = command(k, login_args(k))?.spawn().map_err(|e| e.to_string())?;
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     if let Ok(mut c) = state.cancel.lock() {
@@ -199,6 +243,9 @@ pub fn plan_login_cancel(state: State<'_, LoginState>) {
 #[tauri::command]
 pub async fn plan_logout(provider: String) -> Result<AccountStatus, String> {
     let k = kind(&provider)?;
+    if k == Kind::Antigravity {
+        return Err("ກະລຸນາອອກຈາກລະບົບຜ່ານແອັບ Antigravity".into());
+    }
     quick(k, logout_args(k)).await?;
     Ok(status(k).await)
 }
@@ -241,10 +288,17 @@ mod tests {
 
     #[test]
     fn only_plan_brains_have_accounts() {
-        assert!(kind("claude-cli").is_ok() && kind("codex-cli").is_ok());
-        assert!(kind("gemini").is_err() && kind("antigravity").is_err());
+        assert!(kind("antigravity").is_ok() && kind("claude-cli").is_ok() && kind("codex-cli").is_ok());
+        assert!(kind("gemini").is_err() && kind("gemini-cli").is_err());
         assert_eq!(login_args(Kind::ClaudeCli), &["auth", "login"]);
         assert_eq!(logout_args(Kind::CodexCli), &["logout"]);
+    }
+
+    #[test]
+    fn agy_accounts_json() {
+        let s = parse_agy_accounts(r#"{"active":"bham1669@gmail.com","old":["x@y.z"]}"#);
+        assert_eq!((s.installed, s.logged_in, s.method.as_str(), s.email.as_deref(), s.plan.as_deref()), (true, true, "plan", Some("bham1669@gmail.com"), Some("Antigravity")));
+        assert!(!parse_agy_accounts("{}").logged_in);
     }
 
     /// Reads the real Codex sign-in state (changes nothing):

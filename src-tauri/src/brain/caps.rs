@@ -29,7 +29,7 @@ async fn caps(app: &AppHandle, state: &BrainState) -> Caps {
         return Caps { vision: Some(true), tools: Some(true) };
     }
     if super::agent_cli::is_subscription(&settings.provider) {
-        return Caps { vision: Some(false), tools: Some(false) }; // chat only, for now
+        return Caps { vision: Some(false), tools: Some(true) };
     }
     if settings.provider != "ollama" {
         return Caps::default();
