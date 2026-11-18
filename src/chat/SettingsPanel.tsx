@@ -3,6 +3,7 @@ import {
   PRESETS,
   brain,
   defaultSettings,
+  errorKind,
   errorText,
   presetOf,
   type Caps,
@@ -75,7 +76,9 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
     });
   }
 
-  /** `quiet`: an automatic load that says nothing when it can't list models. */
+  /** `quiet`: an automatic load that says nothing when it can't list models,
+   *  except that a local server (Ollama, LM Studio) isn't running: an empty list
+   *  with no word looks like a bug. */
   async function loadModels(from: Settings = s, quiet = false) {
     setLoading(true);
     if (!quiet) setStatus(null);
@@ -86,7 +89,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
       if (!quiet) setStatus(list.length ? `ພົບ ${list.length} model` : "ບໍ່ພົບ model ເລີຍ");
     } catch (err) {
       setModels([]);
-      if (!quiet) setStatus(errorText(err));
+      if (!quiet || errorKind(err) === "local_server_down") setStatus(errorText(err));
     } finally {
       setLoading(false);
     }

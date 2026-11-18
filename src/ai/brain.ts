@@ -165,9 +165,11 @@ export function errorText(e: unknown): string {
     case "offline":
       return "ເຊື່ອມອິນເຕີເນັດບໍ່ໄດ້ 📡 ກວດເບິ່ງເນັດກ່ອນເດີ້";
     case "local_server_down":
-      return d === "Ollama"
-        ? "Ollama ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດແອັບ Ollama (ຫຼື ພິມ ollama serve) ແລ້ວລອງໃໝ່"
-        : `${d} ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດ server ກ່ອນ ແລ້ວລອງໃໝ່`;
+      if (d === "Ollama") return "Ollama ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດແອັບ Ollama (ຫຼື ພິມ ollama serve) ແລ້ວລອງໃໝ່";
+      // The LM Studio app can be open with a model loaded while its server is off.
+      if (d === "LM Studio")
+        return "LM Studio ຍັງບໍ່ໄດ້ເປີດ Local Server 💤 ໃນ LM Studio ໄປແທັບ Developer ແລ້ວປ່ຽນ Status ເປັນ Running (ຫຼື ພິມ lms server start), ແລ້ວກົດ ↻ ໂຫຼດ model ອີກເທື່ອ";
+      return `${d} ບໍ່ໄດ້ເປີດຢູ່ 💤 ເປີດ server ກ່ອນ ແລ້ວລອງໃໝ່`;
     case "model_not_found":
       return `ບໍ່ພົບ model "${d}" 🤔 ກວດຊື່ໃນໜ້າຕັ້ງຄ່າ (Ollama: ollama pull ${d || "<model>"})`;
     case "model_retired": {

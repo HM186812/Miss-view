@@ -24,3 +24,16 @@ describe("errorText for quota and rate limits", () => {
     expect(errorText({ kind: "rate_limited", detail: 0 })).toContain("ບໍ່ແມ່ນເງິນໝົດ");
   });
 });
+
+describe("errorText for a local server that isn't running", () => {
+  it("tells how to start LM Studio's server, not just the app", () => {
+    const t = errorText({ kind: "local_server_down", detail: "LM Studio" });
+    expect(t).toContain("Developer");
+    expect(t).toContain("lms server start");
+  });
+
+  it("keeps the Ollama and generic wording", () => {
+    expect(errorText({ kind: "local_server_down", detail: "Ollama" })).toContain("ollama serve");
+    expect(errorText({ kind: "local_server_down", detail: "local server" })).toContain("local server ບໍ່ໄດ້ເປີດຢູ່");
+  });
+});
