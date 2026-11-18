@@ -477,6 +477,9 @@ pub fn save_settings(
 ) -> Result<(), String> {
     if let Some(key) = api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
         secrets::set(&settings.provider, key)?;
+        if settings.provider == "gemini" {
+            crate::voice::reload_voice(&app); // the Lao voice uses this key too
+        }
     }
     crate::settings::save(&app, "brain", &settings)
 }
@@ -511,8 +514,12 @@ pub async fn brain_test(
 }
 
 #[tauri::command]
-pub fn forget_key(provider: String) -> Result<(), String> {
-    secrets::delete(&provider)
+pub fn forget_key(app: AppHandle, provider: String) -> Result<(), String> {
+    secrets::delete(&provider)?;
+    if provider == "gemini" {
+        crate::voice::reload_voice(&app);
+    }
+    Ok(())
 }
 
 /// Available models for the settings picker. Uses the typed key if given, else the stored one.

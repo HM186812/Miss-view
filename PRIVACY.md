@@ -9,6 +9,7 @@ Miss Viwe has no account, no server of its own, no analytics and no telemetry. I
 | **The AI provider you pick** (Anthropic, OpenAI, Google Gemini, Nous Portal, OpenRouter, NVIDIA, or a custom server) | Every message | Your message, the last 20 messages, the conversation summary, your `memories.md` and `personality.md`, the local time, and the names of open apps (only if "share open apps" is on). When you allow a tool: its result, e.g. a screenshot, a window's text, a file's text, news headlines. |
 | Nothing (local AI) | If you pick **Ollama** or **LM Studio** | Everything stays on your computer. |
 | **ElevenLabs** | Only if you turn on ElevenLabs voices | The text she speaks. |
+| **Google Gemini (speech)** | When she speaks a Lao sentence and "Lao voice: Gemini" is on (the default, once a Gemini key is saved) | The Lao sentence she is about to say, sent with your Gemini key to Gemini TTS. On Google's free tier, Google may use it to improve its products. Turn it off in Settings → Voice → Lao voice; Lao then stays as text. |
 | **GitHub** (sherpa-onnx releases) | The first time a voice feature is used | A download request for the speech models. Nothing about you. Each file is checked against a pinned SHA-256. |
 | **News sites** (your feeds in Settings → ຂ່າວ) | When you ask for the news | A normal request for the feed. |
 | **OpenRouter** | Settings → Usage, with OpenRouter selected | Your key, to read your remaining credit. |

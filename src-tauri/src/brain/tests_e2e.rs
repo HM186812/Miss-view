@@ -10,7 +10,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 /// Serve one HTTP response, returning the base URL and the captured request.
-fn fake_server(status: &str, content_type: &str, body: &str) -> (String, Arc<Mutex<String>>) {
+pub(crate) fn fake_server(status: &str, content_type: &str, body: &str) -> (String, Arc<Mutex<String>>) {
     fake_server_seq(&[(status, content_type, body)])
 }
 

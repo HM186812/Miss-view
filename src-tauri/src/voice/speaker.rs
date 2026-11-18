@@ -5,7 +5,8 @@ use super::engines::{Audio, Tts};
 use rodio::Source;
 use std::num::NonZero;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Sender};
+use std::collections::VecDeque;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -59,13 +60,24 @@ impl Speaker {
         });
         let (tx, rx) = channel::<Job>();
 
-        // Synthesis thread: one sentence at a time, while earlier ones play.
+        // Synthesis thread: sentences in order, playing each piece as it
+        // arrives. Cloud sentences further down the queue are asked for
+        // early (they take seconds to start), local ones are made in turn.
         let s = shared.clone();
         std::thread::Builder::new()
             .name("tts".into())
             .spawn(move || {
-                for job in rx {
-                    s.synth_and_queue(&job);
+                let mut queue: VecDeque<Work> = VecDeque::new();
+                loop {
+                    if queue.is_empty() {
+                        match rx.recv() {
+                            Ok(job) => queue.push_back(Work::Later(job)),
+                            Err(_) => break,
+                        }
+                    }
+                    s.take_more(&rx, &mut queue);
+                    let work = queue.pop_front().expect("queue has a job");
+                    s.play(work, &rx, &mut queue);
                     s.pending.fetch_sub(1, Ordering::SeqCst);
                 }
             })
@@ -172,34 +184,119 @@ impl Shared {
             .as_ref()
     }
 
-    fn synth_and_queue(&self, job: &Job) {
-        if !self.current(job.gen) {
-            return;
+    /// Move newly said sentences into the queue and start cloud ones early.
+    fn take_more(self: &Arc<Self>, rx: &Receiver<Job>, queue: &mut VecDeque<Work>) {
+        while let Ok(job) = rx.try_recv() {
+            queue.push_back(Work::Later(job));
         }
-        let Some(tts) = self.tts.lock().unwrap().clone() else { return };
-        if !tts.can_say(&job.text) {
-            (self.on_event)(SpeakerEvent::Unsupported(job.text.clone()));
-            return;
-        }
-        let audio = match tts.synth(&job.text) {
-            Ok(a) => a,
-            Err(e) => {
-                (self.on_event)(SpeakerEvent::Error(e.to_string()));
-                return;
+        let mut started = queue.iter().filter(|w| matches!(w, Work::Started(_))).count();
+        for w in queue.iter_mut() {
+            if started >= AHEAD {
+                break;
             }
-        };
+            if let Work::Later(job) = w {
+                let Some(tts) = self.tts.lock().unwrap().clone() else { return };
+                if self.current(job.gen) && tts.parallel(&job.text) && tts.can_say(&job.text) {
+                    let job = std::mem::replace(job, Job { gen: 0, text: String::new() });
+                    *w = Work::Started(self.start(tts, job));
+                    started += 1;
+                }
+            }
+        }
+    }
+
+    /// Make a sentence on its own thread; its pieces come through the channel.
+    fn start(self: &Arc<Self>, tts: Arc<dyn Tts>, job: Job) -> (u64, Receiver<Piece>) {
+        let (tx, rx) = channel();
+        let s = self.clone();
+        let gen = job.gen;
+        std::thread::spawn(move || {
+            let r = tts.synth_stream(&job.text, &mut |a| s.current(gen) && tx.send(Piece::Audio(a)).is_ok());
+            if let Err(e) = r {
+                let _ = tx.send(Piece::Error(e.to_string()));
+            }
+        });
+        (gen, rx)
+    }
+
+    /// Play one sentence to the end of its audio (queued in the player).
+    fn play(self: &Arc<Self>, work: Work, rx: &Receiver<Job>, queue: &mut VecDeque<Work>) {
+        match work {
+            Work::Later(job) => {
+                if !self.current(job.gen) {
+                    return;
+                }
+                let Some(tts) = self.tts.lock().unwrap().clone() else { return };
+                if !tts.can_say(&job.text) {
+                    (self.on_event)(SpeakerEvent::Unsupported(job.text));
+                    return;
+                }
+                let r = tts.synth_stream(&job.text, &mut |a| self.append(job.gen, a));
+                if let Err(e) = r {
+                    self.error(job.gen, e.to_string());
+                }
+            }
+            Work::Started((gen, pieces)) => loop {
+                match pieces.recv_timeout(LEVEL_TICK) {
+                    Ok(Piece::Audio(a)) => {
+                        if !self.append(gen, a) {
+                            return;
+                        }
+                    }
+                    Ok(Piece::Error(e)) => return self.error(gen, e),
+                    Err(RecvTimeoutError::Disconnected) => return,
+                    // While waiting, start sentences that came in meanwhile.
+                    Err(RecvTimeoutError::Timeout) => {
+                        if !self.current(gen) {
+                            return;
+                        }
+                        self.take_more(rx, queue);
+                    }
+                }
+            },
+        }
+    }
+
+    fn error(&self, gen: u64, e: String) {
+        if self.current(gen) {
+            (self.on_event)(SpeakerEvent::Error(e));
+        }
+    }
+
+    /// Queue a piece of audio for playback. False once it's no longer wanted.
+    fn append(&self, gen: u64, audio: Audio) -> bool {
         // Barge-in may have happened while synthesizing.
-        if !self.current(job.gen) || audio.samples.is_empty() {
-            return;
+        if !self.current(gen) {
+            return false;
+        }
+        if audio.samples.is_empty() {
+            return true;
         }
         let Some(player) = self.player() else {
             (self.on_event)(SpeakerEvent::Error("no audio output device".into()));
-            return;
+            return false;
         };
         player.set_volume(f32::from_bits(self.volume.load(Ordering::Relaxed)));
         player.append(Metered::new(audio, self.level.clone()));
         player.play();
+        true
     }
+}
+
+/// Cloud sentences waiting in the queue that are asked for early (besides
+/// the one playing).
+const AHEAD: usize = 3;
+
+enum Work {
+    /// Made when it reaches the front (local voices, or not started yet).
+    Later(Job),
+    /// Already being made on its own thread.
+    Started((u64, Receiver<Piece>)),
+}
+
+enum Piece {
+    Audio(Audio),
+    Error(String),
 }
 
 /// A mono buffer that publishes its loudness as it is played.
@@ -269,6 +366,78 @@ impl Source for Metered {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slow "cloud" voice that fails every sentence with its text, so the
+    /// order of errors shows the order of playback (no audio device needed).
+    struct SlowCloud {
+        now: AtomicUsize,
+        most: AtomicUsize,
+    }
+    impl Tts for SlowCloud {
+        fn can_say(&self, text: &str) -> bool {
+            text != "skip"
+        }
+        fn synth(&self, _: &str) -> anyhow::Result<Audio> {
+            unreachable!()
+        }
+        fn synth_stream(&self, text: &str, _: &mut dyn FnMut(Audio) -> bool) -> anyhow::Result<()> {
+            let n = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(n, Ordering::SeqCst);
+            // The later the sentence, the sooner it's ready: order must still hold.
+            let wait = 160 - 20 * text.parse::<u64>().unwrap_or(0);
+            std::thread::sleep(Duration::from_millis(wait));
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            anyhow::bail!("{text}")
+        }
+        fn parallel(&self, _: &str) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn cloud_sentences_are_made_ahead_but_come_out_in_order() {
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen2 = seen.clone();
+        let speaker = Speaker::new(Arc::new(move |ev| match ev {
+            SpeakerEvent::Error(e) => seen2.lock().unwrap().push(e),
+            SpeakerEvent::Unsupported(t) => seen2.lock().unwrap().push(format!("unsupported {t}")),
+            _ => {}
+        }));
+        let cloud = Arc::new(SlowCloud { now: AtomicUsize::new(0), most: AtomicUsize::new(0) });
+        speaker.set_voice(Some(cloud.clone()));
+        for t in ["1", "2", "skip", "3", "4", "5", "6"] {
+            speaker.say(t.into());
+        }
+        let start = std::time::Instant::now();
+        while speaker.is_speaking() && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*seen.lock().unwrap(), ["1", "2", "unsupported skip", "3", "4", "5", "6"]);
+        let most = cloud.most.load(Ordering::SeqCst);
+        assert!((2..=AHEAD + 1).contains(&most), "{most} at once");
+        // Six sentences of up to 160 ms, made side by side: well under 6 × 160 ms.
+        assert!(start.elapsed() < Duration::from_millis(700), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn stop_drops_sentences_made_ahead() {
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen2 = seen.clone();
+        let speaker = Speaker::new(Arc::new(move |ev| {
+            if let SpeakerEvent::Error(e) = ev {
+                seen2.lock().unwrap().push(e);
+            }
+        }));
+        speaker.set_voice(Some(Arc::new(SlowCloud { now: AtomicUsize::new(0), most: AtomicUsize::new(0) })));
+        for t in ["1", "2", "3"] {
+            speaker.say(t.into());
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        speaker.stop();
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(seen.lock().unwrap().is_empty(), "{:?}", seen.lock().unwrap());
+        assert!(!speaker.is_speaking());
+    }
 
     #[test]
     fn meter_reports_loudness_per_window() {

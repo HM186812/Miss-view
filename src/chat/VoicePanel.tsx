@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
+  GEMINI_TTS_MODELS,
+  GEMINI_VOICES,
   formatMB,
   voice,
   type DownloadProgress,
@@ -16,6 +18,7 @@ interface Props {
 }
 
 const TEST_LINE = "Hi! I'm Miss Viwe. Nice to meet you.";
+const TEST_LINE_LAO = "ສະບາຍດີ! ຂ້ອຍແມ່ນ Viwe ເອງ, ຍິນດີທີ່ໄດ້ລົມກັນເດີ້.";
 
 export function VoicePanel({ onClose }: Props) {
   const [view, setView] = useState<VoiceView | null>(null);
@@ -72,9 +75,9 @@ export function VoicePanel({ onClose }: Props) {
     }
   }
 
-  async function test() {
+  async function test(line: string) {
     try {
-      await voice.test(TEST_LINE);
+      await voice.test(line);
       setStatus(null);
     } catch {
       setStatus("ບັນທຶກ ແລະ ດາວໂຫຼດສຽງກ່ອນ ຈຶ່ງລອງໄດ້");
@@ -83,6 +86,7 @@ export function VoicePanel({ onClose }: Props) {
 
   const asr = view.asr.find((m) => m.id === s.asr_model);
   const tts = view.tts.find((m) => m.id === s.tts_voice);
+  const laoByGemini = s.lao_voice === "gemini" && view.has_gemini_key;
 
   return (
     <form className="settings" data-hit onSubmit={save} onKeyDown={(e) => e.key === "Escape" && onClose?.()}>
@@ -137,8 +141,48 @@ export function VoicePanel({ onClose }: Props) {
         </select>
       </label>
       {tts && <ModelStatus m={tts} progress={progress[tts.id]} onDownload={download} />}
-      {tts && !tts.langs.includes("lo") && !tts.langs.includes("*") && (
+      {tts && !laoByGemini && !tts.langs.includes("lo") && !tts.langs.includes("*") && (
         <div className="muted">ສຽງນີ້ອ່ານພາສາລາວບໍ່ໄດ້ — ປະໂຫຍກລາວຈະສະແດງເປັນຂໍ້ຄວາມຢ່າງດຽວ</div>
+      )}
+
+      <label>
+        ສຽງພາສາລາວ
+        <select value={s.lao_voice} onChange={(e) => setS({ ...s, lao_voice: e.target.value })}>
+          <option value="gemini">Gemini (cloud, ໃຊ້ key Gemini ຈາກໜ້າ ສະໝອງ)</option>
+          <option value="">ບໍ່ອ່ານລາວ (ສະແດງເປັນຂໍ້ຄວາມ)</option>
+        </select>
+      </label>
+      {s.lao_voice === "gemini" && !view.has_gemini_key && (
+        <div className="muted">⚠ ຍັງບໍ່ມີ key Gemini: ໃສ່ໃນ ຕັ້ງຄ່າ → ສະໝອງ (ເລືອກ Google Gemini). key ຟຣີ.</div>
+      )}
+      {s.lao_voice === "gemini" && (
+        <>
+          <div className="row">
+            <label style={{ flex: 1 }}>
+              ສຽງ
+              <select value={s.gemini_voice} onChange={(e) => setS({ ...s, gemini_voice: e.target.value })}>
+                {GEMINI_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ flex: 1 }}>
+              Model
+              <select value={s.gemini_tts_model} onChange={(e) => setS({ ...s, gemini_tts_model: e.target.value })}>
+                {GEMINI_TTS_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="muted">
+            ປະໂຫຍກລາວຖືກສົ່ງໄປ Google ເພື່ອເຮັດເປັນສຽງ (free tier ຂອງ Google ອາດໃຊ້ຂໍ້ມູນເພື່ອປັບປຸງບໍລິການ). ບໍ່ມີເນັດ: ສະແດງເປັນຂໍ້ຄວາມ.
+          </div>
+        </>
       )}
 
       {tts && (
@@ -167,7 +211,7 @@ export function VoicePanel({ onClose }: Props) {
       )}
 
       <label>
-        ຄວາມດັງຂອງສຽງລາວ: {Math.round(s.volume * 100)}%
+        ຄວາມດັງຂອງສຽງນາງ: {Math.round(s.volume * 100)}%
         <input
           type="range"
           min={0}
@@ -215,9 +259,16 @@ export function VoicePanel({ onClose }: Props) {
       {status && <div className="status">{status}</div>}
 
       <div className="row">
-        <button type="button" className="text-btn" onClick={test}>
-          🔊 ລອງຟັງ
-        </button>
+        <span className="row">
+          <button type="button" className="text-btn" onClick={() => test(TEST_LINE)}>
+            🔊 ລອງຟັງ
+          </button>
+          {laoByGemini && (
+            <button type="button" className="text-btn" onClick={() => test(TEST_LINE_LAO)}>
+              🔊 ລອງສຽງລາວ
+            </button>
+          )}
+        </span>
         <button type="submit" className="primary">
           ບັນທຶກ
         </button>

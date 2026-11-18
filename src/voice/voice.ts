@@ -16,7 +16,25 @@ export interface VoiceSettings {
   mic: string;
   /** Speaking volume 0..1. */
   volume: number;
+  /** Voice for Lao sentences: "gemini" or "" (Lao stays text). */
+  lao_voice: string;
+  gemini_voice: string;
+  gemini_tts_model: string;
 }
+
+/** Gemini prebuilt voices offered for Lao (the API has more). */
+export const GEMINI_VOICES: { id: string; label: string }[] = [
+  { id: "Leda", label: "Leda: ສາວໜຸ່ມ ສົດໃສ" },
+  { id: "Kore", label: "Kore: ໜັກແໜ້ນ ໝັ້ນໃຈ" },
+  { id: "Aoede", label: "Aoede: ສະບາຍໆ ເບົາໆ" },
+  { id: "Zephyr", label: "Zephyr: ແຈ່ມໃສ" },
+  { id: "Puck", label: "Puck: ຮ່າເລີງ" },
+];
+
+export const GEMINI_TTS_MODELS: { id: string; label: string }[] = [
+  { id: "gemini-3.8-flash-lite-tts", label: "Flash-Lite TTS: ໄວ ແລະ ຖືກກວ່າ" },
+  { id: "gemini-3.8-flash-tts", label: "Flash TTS: ສຽງດີກວ່າ" },
+];
 
 export interface ModelView {
   id: string;
@@ -32,6 +50,8 @@ export interface VoiceView {
   asr: ModelView[];
   tts: ModelView[];
   has_eleven_key: boolean;
+  /** The brain's Gemini key, used by the Lao voice. */
+  has_gemini_key: boolean;
   downloading: string[];
   speaking: boolean;
 }
@@ -49,7 +69,7 @@ export interface DownloadProgress {
 }
 
 export interface VoiceErrorPayload {
-  kind: "asr_missing" | "mic" | "asr" | "tts" | "heard_nothing";
+  kind: "asr_missing" | "mic" | "asr" | "tts" | "heard_nothing" | "lao_voice";
   detail: string;
 }
 
@@ -83,6 +103,31 @@ export function voiceErrorText(e: VoiceErrorPayload): string {
       return `ແປງສຽງເປັນຂໍ້ຄວາມບໍ່ໄດ້: ${e.detail}`;
     case "tts":
       return `ເວົ້າອອກສຽງບໍ່ໄດ້: ${e.detail}`;
+    case "lao_voice":
+      return laoVoiceText(e.detail);
+  }
+}
+
+/** Why the Gemini Lao voice failed. Lao sentences stay as text for ~30 s, then it tries again. */
+function laoVoiceText(kind: string): string {
+  const then = "ຕອນນີ້ປະໂຫຍກລາວສະແດງເປັນຂໍ້ຄວາມແທນ";
+  switch (kind) {
+    case "offline":
+      return `ສຽງລາວຕ້ອງໃຊ້ເນັດ 📡 ${then}`;
+    case "bad_key":
+      return `key Gemini ໃຊ້ກັບສຽງລາວບໍ່ໄດ້ 🔑 ກວດໃນ ຕັ້ງຄ່າ → ສະໝອງ. ${then}`;
+    case "quota":
+      return `ສຽງລາວຂອງ Gemini ໝົດ quota ແລ້ວ 😣 ${then}`;
+    case "rate_limited":
+      return `ສຽງລາວຖືກຈຳກັດຊົ່ວຄາວ (ເອີ້ນຖີ່ໂພດ) ⏳ ${then}`;
+    case "model":
+      return `ບໍ່ພົບ model ສຽງລາວ: ເລືອກ model ອື່ນໃນ ຕັ້ງຄ່າສຽງ. ${then}`;
+    case "busy":
+      return `Gemini ຫຍຸ້ງຢູ່ ⏳ ${then}`;
+    case "region_blocked":
+      return `ສຽງ Gemini ບໍ່ເປີດໃຫ້ໃຊ້ໃນປະເທດນີ້ 🌏 ${then}`;
+    default:
+      return `ສຽງລາວມີບັນຫາ. ${then}`;
   }
 }
 

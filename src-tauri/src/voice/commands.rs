@@ -22,6 +22,8 @@ pub struct VoiceView {
     asr: Vec<ModelView>,
     tts: Vec<ModelView>,
     has_eleven_key: bool,
+    /// The brain's Gemini key, which the Lao voice uses.
+    has_gemini_key: bool,
     downloading: Vec<String>,
     speaking: bool,
 }
@@ -46,6 +48,7 @@ pub fn voice_get(state: State<'_, VoiceState>) -> VoiceView {
         asr: view(&state, engines::asr_entries()),
         tts: view(&state, engines::tts_entries()),
         has_eleven_key: crate::brain::secrets::get(ELEVEN_KEY).is_some(),
+        has_gemini_key: crate::brain::secrets::get("gemini").is_some(),
         downloading: state.downloading.lock().unwrap().iter().cloned().collect(),
         speaking: state.speaker.is_speaking(),
     }

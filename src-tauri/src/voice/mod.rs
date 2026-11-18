@@ -11,6 +11,7 @@
 pub mod call;
 pub mod commands;
 pub mod engines;
+pub mod gemini_tts;
 pub mod mic;
 pub mod models;
 pub mod sentences;
@@ -52,6 +53,11 @@ pub struct VoiceSettings {
     pub mic: String,
     /// Her speaking volume, 0..1.
     pub volume: f32,
+    /// Voice for Lao sentences: "gemini" (cloud, Gemini key) or "" (Lao stays text).
+    pub lao_voice: String,
+    /// Gemini prebuilt voice name, e.g. "Leda".
+    pub gemini_voice: String,
+    pub gemini_tts_model: String,
 }
 
 impl Default for VoiceSettings {
@@ -67,6 +73,9 @@ impl Default for VoiceSettings {
             eleven_voice_id: String::new(),
             mic: String::new(),
             volume: 1.0,
+            lao_voice: "gemini".into(),
+            gemini_voice: gemini_tts::DEFAULT_VOICE.into(),
+            gemini_tts_model: gemini_tts::DEFAULT_MODEL.into(),
         }
     }
 }
@@ -104,7 +113,10 @@ impl VoiceState {
                 SpeakerEvent::Level(l) => ev_app.emit("voice-level", l),
                 SpeakerEvent::Unsupported(t) => ev_app.emit("voice-unsupported", t),
                 SpeakerEvent::Error(e) => {
-                    emit_error(&ev_app, "tts", e);
+                    match e.strip_prefix(gemini_tts::ERR_PREFIX) {
+                        Some(kind) => emit_error(&ev_app, "lao_voice", kind),
+                        None => emit_error(&ev_app, "tts", e),
+                    }
                     Ok(())
                 }
             };
@@ -151,10 +163,32 @@ impl VoiceState {
         Ok(asr)
     }
 
-    /// Load (or unload) the voice for the current settings.
+    /// Load (or unload) the voices for the current settings: the main voice,
+    /// plus Gemini for Lao sentences.
     fn load_voice(&self) -> anyhow::Result<()> {
         let s = self.settings();
-        let tts: Option<Arc<dyn Tts>> = match s.tts_voice.as_str() {
+        let lao: Option<Arc<dyn Tts>> = match (s.lao_voice.as_str(), crate::brain::secrets::get("gemini")) {
+            ("gemini", Some(key)) => Some(Arc::new(gemini_tts::GeminiTts::new(
+                self.http.clone(),
+                key,
+                &s.gemini_tts_model,
+                &s.gemini_voice,
+            ))),
+            _ => None,
+        };
+        // The main voice failing to load mustn't take the Lao voice down with it.
+        let main = self.load_main_voice(&s);
+        let voice: Option<Arc<dyn Tts>> = match (&lao, main.as_ref().ok().cloned().flatten()) {
+            (None, None) => None,
+            (None, Some(m)) => Some(m),
+            (lao, main) => Some(Arc::new(gemini_tts::MixedTts { lao: lao.clone(), main })),
+        };
+        self.speaker.set_voice(voice);
+        main.map(|_| ())
+    }
+
+    fn load_main_voice(&self, s: &VoiceSettings) -> anyhow::Result<Option<Arc<dyn Tts>>> {
+        Ok(match s.tts_voice.as_str() {
             "" => None,
             "elevenlabs" => {
                 let key = crate::brain::secrets::get(ELEVEN_KEY)
@@ -171,15 +205,12 @@ impl VoiceState {
             id => {
                 let entry = models::find(id).ok_or_else(|| anyhow::anyhow!("unknown voice {id}"))?;
                 if !models::is_installed(&self.root, entry) {
-                    self.speaker.set_voice(None);
-                    return Ok(());
+                    return Ok(None);
                 }
                 let dir = models::model_dir(&self.root, entry);
                 Some(Arc::new(SherpaTts::load(entry, &dir, s.speaker, s.speed)?))
             }
-        };
-        self.speaker.set_voice(tts);
-        Ok(())
+        })
     }
 }
 
@@ -195,7 +226,7 @@ pub fn setup(app: &AppHandle) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn reload_voice(app: &AppHandle) {
+pub(crate) fn reload_voice(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(e) = app.state::<VoiceState>().load_voice() {

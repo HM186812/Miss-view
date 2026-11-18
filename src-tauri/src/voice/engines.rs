@@ -101,6 +101,7 @@ fn names_lexicon(dir: &Path, base: &Path) -> Option<String> {
     Some(path_str(path))
 }
 
+#[derive(Debug)]
 pub struct Audio {
     pub samples: Vec<f32>,
     pub rate: u32,
@@ -110,6 +111,19 @@ pub trait Tts: Send + Sync {
     /// Whether this voice can read `text` (by script); unreadable text is skipped.
     fn can_say(&self, text: &str) -> bool;
     fn synth(&self, text: &str) -> Result<Audio>;
+
+    /// Hand the audio over in pieces as it is made (so playback can start
+    /// early); `sink` returns false to stop. Default: one piece, the whole thing.
+    fn synth_stream(&self, text: &str, sink: &mut dyn FnMut(Audio) -> bool) -> Result<()> {
+        sink(self.synth(text)?);
+        Ok(())
+    }
+
+    /// Whether this text can be made alongside other sentences (cloud voices),
+    /// so later sentences are asked for while earlier ones play.
+    fn parallel(&self, _text: &str) -> bool {
+        false
+    }
 }
 
 fn langs_allow(langs: &[String], text: &str) -> bool {
@@ -239,6 +253,10 @@ impl Tts for ElevenLabs {
             .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
             .collect();
         Ok(Audio { samples, rate: ELEVEN_RATE })
+    }
+
+    fn parallel(&self, _text: &str) -> bool {
+        true
     }
 }
 

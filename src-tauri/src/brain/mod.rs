@@ -20,7 +20,7 @@ pub mod turn;
 pub mod usage;
 pub mod wait;
 #[cfg(test)]
-mod tests_e2e;
+pub(crate) mod tests_e2e;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
