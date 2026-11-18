@@ -1,6 +1,7 @@
 //! The companion's "brain": one interface over several LLM providers.
 //! API calls happen here in Rust so API keys never reach the web UI.
 
+pub mod accounts;
 pub mod agent_cli;
 pub mod anthropic;
 pub mod caps;

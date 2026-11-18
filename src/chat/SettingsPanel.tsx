@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   PRESETS,
   SUBSCRIPTION_PRESETS,
-  SUBSCRIPTION_SETUP,
   brain,
   defaultSettings,
   errorKind,
@@ -16,6 +15,7 @@ import { baseUrlProblem } from "./baseUrl";
 import "./base-url.css";
 import "./mode.css";
 import { BudgetField } from "./BudgetField";
+import { PlanAccount } from "./PlanAccount";
 
 interface Props {
   /** After saving, with what the saved model can do. */
@@ -201,11 +201,13 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
         </select>
         {plan && (
           <span className="muted url-hint">
-            ໃຊ້ແພັກເກັດລາຍເດືອນທີ່ເຈົ້າມີ, ບໍ່ຕ້ອງໃຊ້ API key ແລະ ບໍ່ເສຍຄ່າ API. {SUBSCRIPTION_SETUP[s.provider]} ຕອນນີ້ລົມໄດ້ຢ່າງດຽວ:
+            ໃຊ້ແພັກເກັດລາຍເດືອນທີ່ເຈົ້າມີ, ບໍ່ຕ້ອງໃຊ້ API key ແລະ ບໍ່ເສຍຄ່າ API. ຕອນນີ້ລົມໄດ້ຢ່າງດຽວ:
             ຍັງສັ່ງງານ (ເປີດແອັບ, ໄຟລ໌, ໜ້າຈໍ) ບໍ່ໄດ້, ແລະ ຕອບຊ້າກວ່າ API ປະມານ 5–10 ວິ.
           </span>
         )}
       </label>
+
+      {plan && <PlanAccount provider={s.provider} />}
 
       {!plan && (
       <>

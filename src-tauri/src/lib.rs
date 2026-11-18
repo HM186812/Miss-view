@@ -165,6 +165,10 @@ pub fn run() {
             skills::skills_remove,
             skills::skills_install,
             skills::skills_open_folder,
+            brain::accounts::plan_account,
+            brain::accounts::plan_login,
+            brain::accounts::plan_login_cancel,
+            brain::accounts::plan_logout,
             docs::doc_get,
             docs::doc_recent,
             docs::doc_open_external,
@@ -185,6 +189,7 @@ pub fn run() {
             let memory = brain::memory::Memory::open(&dir)?;
             app.manage(BrainState::new(memory));
             app.manage(docs::DocState::default());
+            app.manage(brain::accounts::LoginState::default());
             voice::setup(app.handle())?;
             tools::setup(app.handle())?;
             media::setup(app.handle());

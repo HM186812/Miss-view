@@ -41,6 +41,33 @@ export const SUBSCRIPTION_PRESETS: Preset[] = [
   },
 ];
 
+/** Mirrors brain::accounts::AccountStatus. */
+export interface AccountStatus {
+  installed: boolean;
+  logged_in: boolean;
+  method: "plan" | "api" | "other" | "none";
+  email: string | null;
+  plan: string | null;
+}
+
+/** Sign-in of a monthly-plan CLI (each CLI signs in through the browser itself). */
+export const planAccount = {
+  status: (provider: string) => invoke<AccountStatus>("plan_account", { provider }),
+  login: (provider: string) => invoke<AccountStatus>("plan_login", { provider }),
+  cancel: () => invoke<void>("plan_login_cancel"),
+  logout: (provider: string) => invoke<AccountStatus>("plan_logout", { provider }),
+};
+
+/** One line about who is signed in. */
+export function accountText(a: AccountStatus, name: string): string {
+  if (!a.installed) return `ຍັງບໍ່ໄດ້ຕິດຕັ້ງ ${name}`;
+  if (!a.logged_in) return "ຍັງບໍ່ໄດ້ login";
+  const who = [a.email, a.plan].filter(Boolean).join(" · ");
+  if (a.method === "api") return `⚠ ໃຊ້ API key (ເສຍເງິນຕາມການໃຊ້), ບໍ່ແມ່ນແພັກເກັດ${who ? `: ${who}` : ""}`;
+  if (a.method === "plan") return `✓ Login ແລ້ວ${who ? `: ${who}` : name.includes("Codex") ? " ດ້ວຍບັນຊີ ChatGPT" : ""}`;
+  return `✓ Login ແລ້ວ${who ? `: ${who}` : ""}`;
+}
+
 export function isSubscription(provider: string): boolean {
   return SUBSCRIPTION_PRESETS.some((p) => p.id === provider);
 }

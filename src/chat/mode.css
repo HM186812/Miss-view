@@ -17,3 +17,43 @@
   align-items: center;
   gap: 6px;
 }
+
+/* Monthly-plan sign-in (Settings → Brain). A framed block under the provider. */
+.plan-account {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--n-line, #2e2d2a);
+  border-radius: var(--n-radius, 6px);
+}
+.plan-account-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.plan-account-label {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.plan-account-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-account-actions {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.plan-account .link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--n-print, inherit);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

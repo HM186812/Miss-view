@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SUBSCRIPTION_PRESETS, SUBSCRIPTION_SETUP, defaultSettings, errorText, isSubscription, presetOf } from "./brain";
+import { SUBSCRIPTION_PRESETS, SUBSCRIPTION_SETUP, accountText, defaultSettings, errorText, isSubscription, presetOf } from "./brain";
 
 describe("monthly-plan brains", () => {
   it("match the Rust ids and need no key or URL", () => {
@@ -26,5 +26,16 @@ describe("monthly-plan brains", () => {
     expect(errorText({ kind: "agent_cli", detail: "limit|Codex|usage limit" })).toContain("ຂີດຈຳກັດ");
     expect(errorText({ kind: "agent_cli", detail: "tool|Codex|command_execution" })).toContain("ຢຸດມັນໄວ້");
     expect(errorText({ kind: "agent_cli", detail: "failed|Codex|" })).toContain("Codex ຕອບບໍ່ໄດ້");
+  });
+});
+
+describe("plan account line", () => {
+  const base = { installed: true, logged_in: true, method: "plan" as const, email: null, plan: null };
+  it("says who is signed in, or what is missing", () => {
+    expect(accountText({ ...base, installed: false, logged_in: false }, "Claude")).toBe("ຍັງບໍ່ໄດ້ຕິດຕັ້ງ Claude");
+    expect(accountText({ ...base, logged_in: false, method: "none" }, "Claude")).toBe("ຍັງບໍ່ໄດ້ login");
+    expect(accountText({ ...base, email: "a@b.c", plan: "max" }, "Claude")).toBe("✓ Login ແລ້ວ: a@b.c · max");
+    expect(accountText(base, "ChatGPT (Codex CLI)")).toBe("✓ Login ແລ້ວ ດ້ວຍບັນຊີ ChatGPT");
+    expect(accountText({ ...base, method: "api" }, "Codex")).toContain("ບໍ່ແມ່ນແພັກເກັດ");
   });
 });
