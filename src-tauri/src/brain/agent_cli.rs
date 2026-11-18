@@ -1,5 +1,6 @@
 //! Monthly-plan "brains": the agent CLIs the user is already logged in to
-//! (Claude Code, Gemini CLI, Codex), used as a plain text brain.
+//! (Claude Code, Codex), used as a plain text brain. (Gemini CLI is left out:
+//! since 18 June 2026 Google serves its plans only through Antigravity.)
 //!
 //! Safety: the CLI must never act on its own (that would skip the approval
 //! card, the stop key and every refusal rule). So each one runs with its own
@@ -19,17 +20,15 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     ClaudeCli,
-    GeminiCli,
     CodexCli,
 }
 
-pub const IDS: &[&str] = &["claude-cli", "gemini-cli", "codex-cli"];
+pub const IDS: &[&str] = &["claude-cli", "codex-cli"];
 
 impl Kind {
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
             "claude-cli" => Some(Self::ClaudeCli),
-            "gemini-cli" => Some(Self::GeminiCli),
             "codex-cli" => Some(Self::CodexCli),
             _ => None,
         }
@@ -39,7 +38,6 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Self::ClaudeCli => "Claude Code",
-            Self::GeminiCli => "Gemini CLI",
             Self::CodexCli => "Codex",
         }
     }
@@ -49,7 +47,6 @@ impl Kind {
         let list: &[&str] = match self {
             // Aliases from code.claude.com/docs/en/cli-reference (--model).
             Self::ClaudeCli => &["default", "opus", "sonnet", "haiku", "fable"],
-            Self::GeminiCli => &["auto", "pro", "flash", "flash-lite"],
             Self::CodexCli => &["default"],
         };
         list.iter().map(|s| s.to_string()).collect()
@@ -116,10 +113,6 @@ pub fn stdin_text(kind: Kind, req: &ChatRequest) -> String {
 
 // ------------------------------------------------------------------ command
 
-/// Deny every tool, built-in or MCP (geminicli.com/docs/reference/policy-engine).
-pub const GEMINI_DENY_ALL: &str = "[[rule]]\ntoolName = \"*\"\ndecision = \"deny\"\npriority = 999\n\
-denyMessage = \"Tools are disabled. Answer with text only.\"\n";
-
 /// Codex features that offer tools (from `codex features list`, 0.159).
 const CODEX_OFF: &[&str] = &[
     "shell_tool",
@@ -150,12 +143,11 @@ const CODEX_OFF: &[&str] = &[
 pub struct RunFiles {
     pub dir: PathBuf,
     pub system: PathBuf,
-    pub policy: PathBuf,
 }
 
 impl RunFiles {
     pub fn in_dir(dir: &Path) -> Self {
-        Self { dir: dir.to_path_buf(), system: dir.join("system.md"), policy: dir.join("deny-all.toml") }
+        Self { dir: dir.to_path_buf(), system: dir.join("system.md") }
     }
 }
 
@@ -172,13 +164,6 @@ pub fn args(kind: Kind, model: &str, f: &RunFiles) -> Vec<String> {
             a.push("--system-prompt-file".into());
             a.push(f.system.to_string_lossy().into_owned());
         }
-        Kind::GeminiCli => {
-            // Headless; the conversation comes on stdin, this line is appended.
-            push(&["-p", "Reply to the conversation above.", "--output-format", "stream-json"]);
-            push(&["--approval-mode", "default", "--skip-trust"]);
-            a.push("--policy".into());
-            a.push(f.policy.to_string_lossy().into_owned());
-        }
         Kind::CodexCli => {
             push(&["exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check"]);
             push(&["--sandbox", "read-only", "--color", "never", "-c", "approval_policy=\"never\""]);
@@ -191,22 +176,13 @@ pub fn args(kind: Kind, model: &str, f: &RunFiles) -> Vec<String> {
         }
     }
     if let Some(m) = model_arg(model) {
-        a.push(if kind == Kind::GeminiCli { "-m".into() } else { "--model".into() });
+        a.push("--model".into());
         a.push(m);
     }
     if kind == Kind::CodexCli {
         a.push("-".into()); // prompt from stdin
     }
     a
-}
-
-/// Environment variables for the run.
-pub fn env(kind: Kind, f: &RunFiles) -> Vec<(String, String)> {
-    match kind {
-        // Replaces Gemini CLI's own (coding-agent) system prompt.
-        Kind::GeminiCli => vec![("GEMINI_SYSTEM_MD".into(), f.system.to_string_lossy().into_owned())],
-        _ => Vec::new(),
-    }
 }
 
 /// The program and any leading arguments (node + script for npm installs).
@@ -228,7 +204,6 @@ pub fn program(kind: Kind) -> Option<(PathBuf, Vec<String>)> {
         Kind::CodexCli => exe("codex", local.map(|l| l.join(r"Programs\OpenAI\Codex\bin\codex.exe")))
             .map(|p| (p, Vec::new()))
             .or_else(|| npm(r"@openai\codex\bin\codex.js")),
-        Kind::GeminiCli => exe("gemini", None).map(|p| (p, Vec::new())).or_else(|| npm(r"@google\gemini-cli\bundle\gemini.js")),
     }
 }
 
@@ -265,7 +240,6 @@ pub fn parse_line(kind: Kind, line: &str) -> Event {
     let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { return Event::Ignore };
     match kind {
         Kind::ClaudeCli => claude_event(&v),
-        Kind::GeminiCli => gemini_event(&v),
         Kind::CodexCli => codex_event(&v),
     }
 }
@@ -296,22 +270,6 @@ fn claude_event(v: &Value) -> Event {
             }
             Event::Final(s(v, "/result"))
         }
-        _ => Event::Ignore,
-    }
-}
-
-fn gemini_event(v: &Value) -> Event {
-    match s(v, "/type").as_str() {
-        "message" if s(v, "/role") == "assistant" => Event::Text(s(v, "/content")),
-        "tool_use" | "tool_call" | "tool_result" => Event::Tool(s(v, "/tool_name")),
-        "error" => Event::Error(s(v, "/message")),
-        "result" if s(v, "/status") == "error" => Event::Error(s(v, "/error/message")),
-        "result" => Event::Usage(Usage {
-            input: n(v, "/stats/input_tokens"),
-            output: n(v, "/stats/output_tokens"),
-            cache_read: n(v, "/stats/cached"),
-            cache_write: 0,
-        }),
         _ => Event::Ignore,
     }
 }

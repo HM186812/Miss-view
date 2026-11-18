@@ -16,7 +16,7 @@ fn ids_round_trip_and_api_providers_are_not_subscriptions() {
     for id in IDS {
         assert!(is_subscription(id));
     }
-    for id in ["anthropic", "gemini", "ollama", "openai", "antigravity", ""] {
+    for id in ["anthropic", "gemini", "gemini-cli", "ollama", "openai", "antigravity", ""] {
         assert!(!is_subscription(id), "{id}");
     }
 }
@@ -57,13 +57,6 @@ fn flags_switch_every_cli_tool_off_and_carry_no_user_text() {
     assert_eq!(pair(&claude, "--model").as_deref(), Some("opus"));
     assert!(claude.contains(&"--strict-mcp-config".to_string()) && claude.contains(&"--safe-mode".to_string()));
 
-    let gem = args(Kind::GeminiCli, "auto", &f);
-    assert!(pair(&gem, "--policy").unwrap().ends_with("deny-all.toml"));
-    assert!(!gem.contains(&"-m".to_string()), "auto = the CLI's own choice");
-    assert!(!gem.iter().any(|a| a == "--yolo" || a == "yolo"));
-    assert!(GEMINI_DENY_ALL.contains("toolName = \"*\"") && GEMINI_DENY_ALL.contains("decision = \"deny\""));
-    assert_eq!(env(Kind::GeminiCli, &f)[0].0, "GEMINI_SYSTEM_MD");
-
     let codex = args(Kind::CodexCli, "default", &f);
     assert_eq!(pair(&codex, "--sandbox").as_deref(), Some("read-only"));
     for feat in ["shell_tool", "unified_exec", "code_mode_host", "multi_agent", "computer_use", "apps", "plugins"] {
@@ -71,12 +64,12 @@ fn flags_switch_every_cli_tool_off_and_carry_no_user_text() {
     }
     assert_eq!(codex.last().map(String::as_str), Some("-"), "prompt from stdin");
     assert!(!codex.iter().any(|a| a.contains("dangerously")));
-    for a in claude.iter().chain(&gem).chain(&codex) {
+    for a in claude.iter().chain(&codex) {
         assert!(!a.contains("Viwe") && !a.contains("ສະບາຍດີ"));
     }
 }
 
-// Lines below are real output (shortened) from codex-cli 0.159, Gemini CLI 0.65
+// Lines below are real output (shortened) from codex-cli 0.159
 // and the Claude Code stream-json format.
 
 #[test]
@@ -97,18 +90,6 @@ fn codex_events() {
     ));
     assert_eq!(p(r#"{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}"#), Event::Error("You've hit your usage limit.".into()));
     assert_eq!(p("not json"), Event::Ignore);
-}
-
-#[test]
-fn gemini_events() {
-    let p = |l| parse_line(Kind::GeminiCli, l);
-    assert_eq!(p(r#"{"type":"message","role":"user","content":"secret prompt"}"#), Event::Ignore);
-    assert_eq!(p(r#"{"type":"message","role":"assistant","content":"ສະ","delta":true}"#), Event::Text("ສະ".into()));
-    assert_eq!(p(r#"{"type":"tool_use","tool_name":"read_file","parameters":{}}"#), Event::Tool("read_file".into()));
-    assert!(matches!(
-        p(r#"{"type":"result","status":"error","error":{"type":"unknown","message":"[API Error: 401]"}}"#),
-        Event::Error(m) if m.contains("401")
-    ));
 }
 
 #[test]
@@ -134,7 +115,7 @@ fn claude_events() {
 
 #[test]
 fn failures_are_sorted_into_plain_kinds() {
-    assert!(classify(Kind::GeminiCli, "API key not valid. Please pass a valid API key.").starts_with("login|Gemini CLI|"));
+    assert!(classify(Kind::CodexCli, "Not logged in").starts_with("login|Codex|"));
     assert!(classify(Kind::ClaudeCli, "Not logged in · Please run /login").starts_with("login|"));
     assert!(classify(Kind::CodexCli, "You've hit your usage limit. Try again at 4:12 PM.").starts_with("limit|Codex|"));
     assert!(classify(Kind::CodexCli, "exit code: 2").starts_with("failed|"));

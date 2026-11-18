@@ -31,13 +31,12 @@ impl Provider for SubscriptionProvider {
         let dir = RunDir::new()?;
         let files = RunFiles::in_dir(&dir.0);
         std::fs::write(&files.system, agent_cli::system_text(&req))?;
-        std::fs::write(&files.policy, agent_cli::GEMINI_DENY_ALL)?;
         args.extend(agent_cli::args(self.kind, &self.model, &files));
         let run = Run {
             kind: self.kind,
             program,
             args,
-            env: agent_cli::env(self.kind, &files),
+            env: Vec::new(),
             dir: dir.0.clone(),
             stdin: agent_cli::stdin_text(self.kind, &req),
             quiet: Duration::from_secs(QUIET_SECS),
@@ -231,11 +230,13 @@ mod tests {
     #[test]
     fn an_error_event_without_text_is_explained() {
         let (run, _d) = fake(
-            Kind::GeminiCli,
-            "{\"type\":\"init\"}\n{\"type\":\"result\",\"status\":\"error\",\"error\":{\"message\":\"API key not valid. Please pass a valid API key.\"}}\n",
+            Kind::CodexCli,
+            "{\"type\":\"thread.started\"}
+{\"type\":\"turn.failed\",\"error\":{\"message\":\"Not logged in. Run codex login.\"}}
+",
         );
         let e = classify(&go(&run, &|_| {}).unwrap_err());
-        assert!(matches!(&e, BrainError::AgentCli(d) if d.starts_with("login|Gemini CLI|")), "{e:?}");
+        assert!(matches!(&e, BrainError::AgentCli(d) if d.starts_with("login|Codex|")), "{e:?}");
     }
 
     #[cfg(windows)]

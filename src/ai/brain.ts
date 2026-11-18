@@ -31,15 +31,6 @@ export const SUBSCRIPTION_PRESETS: Preset[] = [
     group: "subscription",
   },
   {
-    id: "gemini-cli",
-    label: "Google (Gemini CLI)",
-    baseUrl: "local://gemini-cli",
-    needsKey: false,
-    defaultModel: "auto",
-    modelHint: "auto, pro, flash",
-    group: "subscription",
-  },
-  {
     id: "codex-cli",
     label: "ChatGPT (Codex CLI)",
     baseUrl: "local://codex-cli",
@@ -57,7 +48,6 @@ export function isSubscription(provider: string): boolean {
 /** How to set each CLI up, shown under the provider list. */
 export const SUBSCRIPTION_SETUP: Record<string, string> = {
   "claude-cli": "ຕິດຕັ້ງ Claude Code ແລ້ວພິມ claude ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ Claude ເທື່ອດຽວ.",
-  "gemini-cli": "ພິມ gemini ໃນ terminal, ພິມ /auth ແລ້ວເລືອກ Login with Google.",
   "codex-cli": "ພິມ codex login ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ ChatGPT ເທື່ອດຽວ.",
 };
 

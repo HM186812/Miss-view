@@ -3,7 +3,7 @@ import { SUBSCRIPTION_PRESETS, SUBSCRIPTION_SETUP, defaultSettings, errorText, i
 
 describe("monthly-plan brains", () => {
   it("match the Rust ids and need no key or URL", () => {
-    expect(SUBSCRIPTION_PRESETS.map((p) => p.id)).toEqual(["claude-cli", "gemini-cli", "codex-cli"]);
+    expect(SUBSCRIPTION_PRESETS.map((p) => p.id)).toEqual(["claude-cli", "codex-cli"]);
     for (const p of SUBSCRIPTION_PRESETS) {
       expect(p.needsKey).toBe(false);
       expect(p.group).toBe("subscription");
@@ -15,11 +15,12 @@ describe("monthly-plan brains", () => {
     expect(isSubscription("claude-cli")).toBe(true);
     expect(isSubscription("anthropic")).toBe(false);
     expect(isSubscription("antigravity")).toBe(false);
+    expect(isSubscription("gemini-cli")).toBe(false);
   });
 
   it("explain each failure in Lao", () => {
     expect(errorText({ kind: "agent_cli", detail: "missing|Claude Code|" })).toContain("ບໍ່ພົບ Claude Code");
-    const login = errorText({ kind: "agent_cli", detail: "login|Gemini CLI|API key not valid" });
+    const login = errorText({ kind: "agent_cli", detail: "login|Codex|API key not valid" });
     expect(login).toContain("login");
     expect(login).toContain('"API key not valid"');
     expect(errorText({ kind: "agent_cli", detail: "limit|Codex|usage limit" })).toContain("ຂີດຈຳກັດ");
