@@ -380,3 +380,51 @@
   outline: 2px solid var(--c-text);
   outline-offset: 2px;
 }
+/* "Past this month's limit — use High mode anyway?", above the chat row. */
+.chat-row {
+  position: relative;
+}
+.over-budget {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 10px;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 8px 20px rgb(0 0 0 / 0.35);
+}
+.over-budget.inline {
+  position: static;
+}
+.over-budget .row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.over-budget button {
+  padding: 4px 12px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: 7px;
+  background: none;
+  color: var(--c-text);
+  font: inherit;
+  cursor: pointer;
+}
+.over-budget button:first-child {
+  background: var(--c-text);
+  color: var(--c-bg);
+  border-color: var(--c-text);
+}
+.over-budget button:focus-visible {
+  outline: 2px solid var(--c-text);
+  outline-offset: 2px;
+}

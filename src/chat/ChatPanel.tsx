@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { brain, errorText, isPose, localTimeString, needsSettings, type Pose } from "../ai/brain";
+import { brain, errorText, formatCost, isOverBudget, isPose, localTimeString, needsSettings, type Pose } from "../ai/brain";
 import { voice, type ListenPhase } from "../voice/voice";
 import { tools, type Step } from "../tools/tools";
 import "@fontsource/noto-sans-lao/400.css";
 import "@fontsource/noto-sans-lao/600.css";
 import "./chat.css";
 import { loadImage, type Attached } from "./images";
-import { ModeButton } from "./ModeButton";
+import { ModeButton, OverBudget } from "./ModeButton";
 
 const GLYPHS = {
   mic: (
@@ -92,6 +92,8 @@ export function ChatPanel(props: Props) {
   const [suggest, setSuggest] = useState<string | null>(null);
   /** Bumped after each reply so the mode button's spending is current. */
   const [replies, setReplies] = useState(0);
+  /** Switching to High mode for `text` hit the monthly limit: ask first. */
+  const [overBudget, setOverBudget] = useState<{ text: string; spent: string; limit: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function addPictures(files: Iterable<Blob>) {
@@ -173,12 +175,15 @@ export function ChatPanel(props: Props) {
     }
   }
 
-  async function switchAndRetry(text: string) {
+  async function switchAndRetry(text: string, pastBudget = false) {
     try {
-      await brain.setMode("high");
+      await brain.setMode("high", pastBudget);
+      setOverBudget(null);
       send(text);
     } catch (err) {
-      setNotice(String(err));
+      if (!isOverBudget(err)) return setNotice(String(err));
+      const v = await brain.mode().catch(() => null);
+      setOverBudget({ text, spent: v ? formatCost(v.month) : "?", limit: v?.budget.monthly ?? 0 });
     }
   }
 
@@ -238,7 +243,16 @@ export function ChatPanel(props: Props) {
           {bubble}
         </div>
       )}
-      {suggest && !busy && (
+      {overBudget && !busy && (
+        <OverBudget
+          inline
+          spent={overBudget.spent}
+          limit={overBudget.limit}
+          onYes={() => switchAndRetry(overBudget.text, true)}
+          onNo={() => setOverBudget(null)}
+        />
+      )}
+      {suggest && !busy && !overBudget && (
         <button type="button" className="mode-suggest" onClick={() => switchAndRetry(suggest)}>
           <span className="mode-dot high" aria-hidden /> ສະຫຼັບເປັນໂມດລະດັບສູງ ແລ້ວເຮັດຕໍ່
         </button>

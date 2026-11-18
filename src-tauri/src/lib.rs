@@ -109,6 +109,7 @@ pub fn run() {
             brain_cmd::get_settings,
             brain::mode::brain_mode_get,
             brain::mode::brain_mode_set,
+            brain::mode::brain_budget_set,
             brain_cmd::has_key,
             brain_cmd::save_settings,
             brain_cmd::brain_test,
@@ -231,13 +232,7 @@ pub fn run() {
                             eprintln!("quiet mode: {e}");
                         }
                     }
-                    "high_mode" => {
-                        use brain::mode::{tier, Tier};
-                        let next = if tier(app) == Tier::High { Tier::Normal } else { Tier::High };
-                        if let Err(e) = brain::mode::set(app, next) {
-                            eprintln!("mode: {e}");
-                        }
-                    }
+                    "high_mode" => brain::mode::tray_toggle(app),
                     "quit" => quit_with_door(app),
                     "hush" => tools::stop(app),
                     id => {

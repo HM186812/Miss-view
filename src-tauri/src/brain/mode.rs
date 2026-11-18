@@ -168,6 +168,101 @@ pub fn spend(rows: &[(i64, String, String, Usage)], since: i64) -> Spend {
     s
 }
 
+// ------------------------------------------------------------------ budget
+
+pub const BUDGET_KEY: &str = "brain_budget";
+
+/// Monthly spending limit for High mode (estimated, known prices only).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Budget {
+    /// USD per month; 0 = no limit.
+    pub monthly: f64,
+    /// Month (its first second) already warned about at 80 %.
+    pub warned_month: i64,
+    /// Month in which the user chose to keep using High mode past the limit.
+    pub override_month: i64,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Self { monthly: 5.0, warned_month: 0, override_month: 0 }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum BudgetCheck {
+    Ok,
+    /// Past 80 %, first time this month: (spent, limit).
+    Warn(f64, f64),
+    /// At or past the limit and not overridden: (spent, limit).
+    Over(f64, f64),
+}
+
+pub fn check(b: &Budget, spent: f64, month: i64) -> BudgetCheck {
+    if b.monthly <= 0.0 {
+        return BudgetCheck::Ok;
+    }
+    if spent >= b.monthly {
+        return if b.override_month == month { BudgetCheck::Ok } else { BudgetCheck::Over(spent, b.monthly) };
+    }
+    if spent >= 0.8 * b.monthly && b.warned_month != month {
+        return BudgetCheck::Warn(spent, b.monthly);
+    }
+    BudgetCheck::Ok
+}
+
+pub fn budget(app: &AppHandle) -> Budget {
+    crate::settings::load(app, BUDGET_KEY).unwrap_or_default()
+}
+
+/// First second of this month in UTC: only when the UI didn't say (it knows
+/// the local time zone).
+pub fn utc_month_start(now: i64) -> i64 {
+    // Day of the month from days since 1970 (H. Hinnant's civil calendar).
+    let days = now.div_euclid(86_400);
+    let z = days + 719_468;
+    let doe = z - z.div_euclid(146_097) * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    (days - (day - 1)) * 86_400
+}
+
+fn month_or_now(month_start: Option<i64>) -> i64 {
+    month_start.unwrap_or_else(|| utc_month_start(usage::now_secs() as i64))
+}
+
+fn month_spend(mem: &Memory, month: i64) -> f64 {
+    mem.usage_since(month).map(|rows| spend(&rows, month).cost).unwrap_or(0.0)
+}
+
+/// Before a High-mode message: past the limit she drops to Normal (and says
+/// so); near it she warns once a month. Returns a notice for the user.
+pub fn enforce(app: &AppHandle, mem: &Memory, month_start: Option<i64>) -> Option<String> {
+    if tier(app) != Tier::High {
+        return None;
+    }
+    let month = month_or_now(month_start);
+    let mut b = budget(app);
+    match check(&b, month_spend(mem, month), month) {
+        BudgetCheck::Ok => None,
+        BudgetCheck::Warn(spent, limit) => {
+            b.warned_month = month;
+            let _ = crate::settings::save(app, BUDGET_KEY, &b);
+            Some(format!("⚠ ໂມດລະດັບສູງ: ເດືອນນີ້ໃຊ້ໄປແລ້ວປະມານ ${spent:.2} ຈາກງົບ ${limit:.2}"))
+        }
+        BudgetCheck::Over(spent, limit) => {
+            let _ = set(app, Tier::Normal);
+            Some(format!(
+                "💸 ເດືອນນີ້ໃຊ້ຮອດງົບແລ້ວ (ປະມານ ${spent:.2} / ${limit:.2}) ເລີຍກັບມາໂມດປົກກະຕິ. \
+                 ຢາກໃຊ້ໂມດສູງຕໍ່ ກົດ 🔴 ແລ້ວຢືນຢັນ, ຫຼື ປ່ຽນງົບໃນ ຕັ້ງຄ່າ → ສະໝອງ."
+            ))
+        }
+    }
+}
+
 // ------------------------------------------------------------------ commands
 
 #[derive(Serialize)]
@@ -177,6 +272,9 @@ pub struct ModeView {
     high: Option<Settings>,
     today: Spend,
     month: Spend,
+    budget: Budget,
+    /// This month is past the limit (and not overridden): High mode needs a yes.
+    over_budget: bool,
 }
 
 /// Current mode, both modes' models, and spending since local midnight and
@@ -185,19 +283,67 @@ pub struct ModeView {
 pub fn brain_mode_get(app: AppHandle, state: State<'_, BrainState>, day_start: i64, month_start: i64) -> Result<ModeView, String> {
     let mem = state.mem();
     let rows = mem.usage_since(month_start.min(day_start)).map_err(|e| e.to_string())?;
+    let month = spend(&rows, month_start);
+    let budget = budget(&app);
+    let over_budget = matches!(check(&budget, month.cost, month_start), BudgetCheck::Over(..));
     Ok(ModeView {
         mode: tier(&app),
         normal: settings_for(&app, &mem, Tier::Normal),
         high: settings_for(&app, &mem, Tier::High),
         today: spend(&rows, day_start),
-        month: spend(&rows, month_start),
+        month,
+        budget,
+        over_budget,
     })
 }
 
-/// Switch mode; every window and the tray hear about it.
+/// Switch mode; every window and the tray hear about it. Into High mode past
+/// this month's limit fails with "over_budget" unless `past_budget` (the user
+/// said yes), which then holds for the rest of the month.
 #[tauri::command]
-pub fn brain_mode_set(app: AppHandle, mode: Tier) -> Result<(), String> {
+pub fn brain_mode_set(
+    app: AppHandle,
+    state: State<'_, BrainState>,
+    mode: Tier,
+    month_start: Option<i64>,
+    past_budget: Option<bool>,
+) -> Result<(), String> {
+    if mode == Tier::High {
+        let month = month_or_now(month_start);
+        let mut b = budget(&app);
+        if matches!(check(&b, month_spend(&state.mem(), month), month), BudgetCheck::Over(..)) {
+            if !past_budget.unwrap_or(false) {
+                return Err("over_budget".into());
+            }
+            b.override_month = month;
+            crate::settings::save(&app, BUDGET_KEY, &b)?;
+        }
+    }
     set(&app, mode)
+}
+
+/// Monthly limit for High mode, in USD (0 = none).
+#[tauri::command]
+pub fn brain_budget_set(app: AppHandle, monthly: f64) -> Result<(), String> {
+    let mut b = budget(&app);
+    b.monthly = if monthly.is_finite() { monthly.max(0.0) } else { 0.0 };
+    crate::settings::save(&app, BUDGET_KEY, &b)?;
+    let _ = app.emit("brain-mode", tier(&app));
+    Ok(())
+}
+
+/// The tray's checkbox is a deliberate choice, so it may go past the limit.
+pub fn tray_toggle(app: &AppHandle) {
+    let next = if tier(app) == Tier::High { Tier::Normal } else { Tier::High };
+    if next == Tier::High {
+        let month = month_or_now(None);
+        let mut b = budget(app);
+        b.override_month = month;
+        let _ = crate::settings::save(app, BUDGET_KEY, &b);
+    }
+    if let Err(e) = set(app, next) {
+        eprintln!("mode: {e}");
+    }
 }
 
 pub fn set(app: &AppHandle, mode: Tier) -> Result<(), String> {
@@ -267,5 +413,33 @@ mod tests {
         assert_eq!(spend(&rows, 250).tokens, 1_000_000);
         assert_eq!(history_len(Tier::Normal), 10);
         assert_eq!(serde_json::to_string(&Tier::High).unwrap(), "\"high\"");
+    }
+
+    #[test]
+    fn budget_warns_once_then_stops_unless_overridden() {
+        let month = 1_000;
+        let b = Budget { monthly: 5.0, warned_month: 0, override_month: 0 };
+        assert_eq!(check(&b, 1.0, month), BudgetCheck::Ok);
+        assert_eq!(check(&b, 4.2, month), BudgetCheck::Warn(4.2, 5.0));
+        let warned = Budget { warned_month: month, ..b.clone() };
+        assert_eq!(check(&warned, 4.5, month), BudgetCheck::Ok);
+        // A new month warns again.
+        assert_eq!(check(&warned, 4.5, month + 1), BudgetCheck::Warn(4.5, 5.0));
+        assert_eq!(check(&warned, 5.0, month), BudgetCheck::Over(5.0, 5.0));
+        let yes = Budget { override_month: month, ..warned.clone() };
+        assert_eq!(check(&yes, 9.0, month), BudgetCheck::Ok);
+        assert_eq!(check(&yes, 9.0, month + 1), BudgetCheck::Over(9.0, 5.0));
+        // 0 = no limit.
+        assert_eq!(check(&Budget { monthly: 0.0, ..b }, 99.0, month), BudgetCheck::Ok);
+        assert_eq!(Budget::default().monthly, 5.0);
+    }
+
+    #[test]
+    fn utc_month_start_finds_the_first() {
+        let t = |s: &str| usage::parse_rfc3339(s).unwrap() as i64;
+        assert_eq!(utc_month_start(t("2026-11-18T09:30:00Z")), t("2026-11-01T00:00:00Z"));
+        assert_eq!(utc_month_start(t("2026-11-01T00:00:00Z")), t("2026-11-01T00:00:00Z"));
+        assert_eq!(utc_month_start(t("2028-02-29T23:59:59Z")), t("2028-02-01T00:00:00Z"));
+        assert_eq!(utc_month_start(t("2027-01-01T00:00:01Z")), t("2027-01-01T00:00:00Z"));
     }
 }

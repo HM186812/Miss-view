@@ -92,6 +92,7 @@ pub async fn chat_send(
     text: String,
     local_time: String,
     images: Option<Vec<super::ImageData>>,
+    month_start: Option<i64>,
 ) -> Result<ReplyDto, BrainError> {
     let images = images.unwrap_or_default();
     if images.len() > MAX_IMAGES {
@@ -102,8 +103,10 @@ pub async fn chat_send(
     }
     let _guard = BusyGuard(&state.busy);
 
-    let (tier, settings, mut req) = {
+    let (tier, settings, mut req, budget_notice) = {
         let mem = state.mem();
+        // Past this month's High-mode limit this drops to Normal first.
+        let budget_notice = mode::enforce(&app, &mem, month_start);
         let (tier, settings) = mode::active(&app, &mem);
         let settings = settings.ok_or(BrainError::NotConfigured)?;
         let apps = if settings.share_apps { crate::ledges::open_app_names() } else { Vec::new() };
@@ -137,7 +140,7 @@ pub async fn chat_send(
             max_tokens: REPLY_MAX_TOKENS,
             tools: Vec::new(),
         };
-        (tier, settings, req)
+        (tier, settings, req, budget_notice)
     };
 
     let key = secrets::get(&settings.provider);
@@ -323,6 +326,7 @@ pub async fn chat_send(
         let _ = state.mem().add_usage(&settings.provider, &settings.model, &used);
     }
     maybe_summarize(app, settings);
+    let notice = super::turn::join_notice(budget_notice, notice);
     Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error, suggest_high })
 }
 

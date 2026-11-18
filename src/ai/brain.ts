@@ -113,6 +113,14 @@ export interface ModeView {
   high: Settings | null;
   today: Spend;
   month: Spend;
+  budget: { monthly: number };
+  /** Past this month's High-mode limit: switching to High needs a yes. */
+  over_budget: boolean;
+}
+
+/** brain_mode_set refused: High mode past the monthly limit needs a yes. */
+export function isOverBudget(err: unknown): boolean {
+  return String(err).includes("over_budget");
 }
 
 /** Unix seconds of local midnight today and of the 1st of this month. */
@@ -138,7 +146,7 @@ export function formatTokens(n: number): string {
 
 export const brain = {
   send: (text: string, localTime: string, images: { media_type: string; base64: string }[] = []) =>
-    invoke<Reply>("chat_send", { text, localTime, images: images.length ? images : null }),
+    invoke<Reply>("chat_send", { text, localTime, images: images.length ? images : null, monthStart: periodStarts().monthStart }),
   /** true / false, or null when the model doesn't say. */
   canSee: () => invoke<boolean | null>("model_can_see").catch(() => null),
   /** What the saved model can do; null = unknown. */
@@ -151,7 +159,11 @@ export const brain = {
     const { dayStart, monthStart } = periodStarts();
     return invoke<ModeView>("brain_mode_get", { dayStart, monthStart });
   },
-  setMode: (mode: Tier) => invoke<void>("brain_mode_set", { mode }),
+  /** Rejects with "over_budget" (see isOverBudget) unless `pastBudget`. */
+  setMode: (mode: Tier, pastBudget = false) =>
+    invoke<void>("brain_mode_set", { mode, monthStart: periodStarts().monthStart, pastBudget }),
+  /** Monthly High-mode limit in USD; 0 = none. */
+  setBudget: (monthly: number) => invoke<void>("brain_budget_set", { monthly }),
   /** One tiny request with these settings; resolves to her greeting. */
   test: (settings: Settings, apiKey?: string) => invoke<string>("brain_test", { settings, apiKey: apiKey || null }),
   forgetKey: (provider: string) => invoke<void>("forget_key", { provider }),

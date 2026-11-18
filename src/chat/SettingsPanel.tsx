@@ -13,6 +13,7 @@ import {
 import { baseUrlProblem } from "./baseUrl";
 import "./base-url.css";
 import "./mode.css";
+import { BudgetField } from "./BudgetField";
 
 interface Props {
   /** After saving, with what the saved model can do. */
@@ -170,6 +171,7 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
               : "ສຳລັບງານຍາກ: model ເກັ່ງ, tool ທຸກຢ່າງ (ຄວບຄຸມໜ້າຈໍ, ໄຟລ໌). ຈ່າຍຫຼາຍກວ່າ."}{" "}
             ສະຫຼັບໂມດດ້ວຍປຸ່ມ 🟢/🔴 ໃນກ່ອງລົມ ຫຼື ເມນູ tray.
           </span>
+          {tier === "high" && <BudgetField />}
         </>
       )}
 
