@@ -10,7 +10,7 @@ import {
   type Settings,
 } from "../ai/brain";
 import { baseUrlProblem } from "./baseUrl";
-import { BrainHelp } from "./BrainHelp";
+import "./base-url.css";
 
 interface Props {
   /** After saving, with what the saved model can do. */
@@ -252,8 +252,6 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
       </label>
 
       {/* Above the Save row: that row must stay the last child to stay pinned. */}
-      {!compact && <BrainHelp provider={s.provider} needsKey={preset.needsKey} />}
-
       {status && <div className="status">{status}</div>}
 
       <div className="row">
