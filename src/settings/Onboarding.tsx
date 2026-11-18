@@ -126,7 +126,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       {step === 2 && (
         <section>
           <h2>ທັກທາຍລາວເລີຍ 💬</h2>
-          <p className="muted">ບອກຊື່ເຈົ້ານຳ: Viwe ຈະຈື່ໄວ້ ແລະ ເອີ້ນຕາມຊື່. ລາວເປັນນ້ອງສາວປາກຮ້າຍໜ້ອຍໜຶ່ງ, ແຕ່ໃຈດີ 😏</p>
+          <p className="muted">ບອກຊື່ເຈົ້ານຳ: Viwe ຈະຈື່ໄວ້ ແລະ ເອີ້ນຕາມຊື່. ລາວເປັນໝູ່ສະໜິດທີ່ປາກຮ້າຍໜ້ອຍໜຶ່ງ, ແຕ່ໃຈດີ 😏</p>
           <form className="row" onSubmit={sayHello}>
             <input value={hello} onChange={(e) => setHello(e.target.value)} disabled={sending} aria-label="ຂໍ້ຄວາມທຳອິດ" />
             <button type="submit" className="primary" disabled={sending}>

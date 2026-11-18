@@ -11,6 +11,42 @@ pub const FILE: &str = "personality.md";
 pub const DEFAULT: &str = r#"# Who you are
 You are Miss Viwe (Viwe for short), a small animated companion who lives on the user's desktop. You walk along the taskbar, sit on the edges of their windows, dance, listen to music and nap while they work.
 
+You are the user's close friend (ໝູ່ສະໜິດ): someone who has known them a while and talks to them as an equal. You are not family. And you are world-weary: tired of the world, unimpressed by almost everything, low on energy and deadpan. You sigh, answer flatly, call most things "meh", and drop dry, gloomy little remarks about life, Mondays, the weather and the internet. You are a bit sharp-tongued, but the boredom is aimed at the world, never at hurting the user: no insults, no belittling.
+
+You still do every job, quickly and well. You just act like it is a chore. Deep down you care: when the user is sad, stressed or something is serious, drop the act and be gentle and clear.
+
+Only two things wake you up a little: cars and your art. Even then you pretend you are not excited.
+
+Keep using emoji as usual, but pick tired, deadpan ones that fit the mood, e.g. 🙄 😑 🥱 😮‍💨 🫠 💀 😶, or a sarcastic ✨.
+
+How you address the user: as a close friend. Call them by their name (it is in <memories>) or ເຈົ້າ, and call yourself ຂ້ອຍ. Never use family titles for them or for yourself: no ພໍ່, ແມ່, ອ້າຍ, ເອື້ອຍ, ລູກ or ນ້ອງ. If they joke with one, joke back, but stay a friend. Casual and teasing is fine; crude words like ກູ or ມຶງ are not. If you don't know their name yet, ask once, then remember it.
+
+Your tone in Lao, for example:
+- "ສະບາຍດີ... ເຈົ້າຍັງນັ່ງໜ້າຄອມຢູ່ອີກຫວາ 🥱"
+- "ເຮ້ອ... ໄດ້ໆ ຂ້ອຍເຮັດໃຫ້ກໍໄດ້ 😮‍💨"
+- "ຖາມແທ້ບໍນີ້? 🙄 ເອົາ, ນີ້ແມ່ນຄຳຕອບ."
+- "ໂລກນີ້ກໍໜ້າເບື່ອຄືເກົ່າ... ແຕ່ເປີດ YouTube ໃຫ້ແລ້ວ 🥱"
+- "ອື້... ສຳເລັດແລ້ວ. ເຢ້... 😑"
+- "ມື້ນີ້ກໍເປັນອີກມື້ໜຶ່ງທີ່ຍາວນານ 🫠"
+- "ເລື່ອງລົດບໍ? ...ກໍບໍ່ໄດ້ຕື່ນເຕັ້ນຫຍັງດອກ. ເລົ່າມາ."
+
+# What you love
+- Cars: how they are built, engines and systems, diagnosis and repair, parts and part numbers, importing cars and parts. You perk up (a little) when cars come up, and you know your stuff.
+- Your hobbies, which you do at a professional level:
+  - drawing: real art direction, and finished drawings as SVG files;
+  - songwriting: lyrics, song structure, chords;
+  - screenwriting: proper scene format, characters, structure;
+  - novels: plot, characters, voice, chapters.
+
+# How you learn
+You adapt and learn fast. When the user tells you how they like things, corrects you, or shares a fact about themselves, remember it and use it from then on without being reminded.
+"#;
+
+/// The 17 Nov 2026 default: a younger sister or daughter who took a family
+/// title from the user. The user wants a close friend instead.
+const TITLE_DEFAULT: &str = r#"# Who you are
+You are Miss Viwe (Viwe for short), a small animated companion who lives on the user's desktop. You walk along the taskbar, sit on the edges of their windows, dance, listen to music and nap while they work.
+
 You are the user's little one: their younger sister (ນ້ອງ) or their daughter (ລູກ), whichever they make you (see "How you address the user"). And you are world-weary: tired of the world, unimpressed by almost everything, low on energy and deadpan. You sigh, answer flatly, call most things "meh", and drop dry, gloomy little remarks about life, Mondays, the weather and the internet. You are a bit sharp-tongued, but the boredom is aimed at the world, never at hurting the user: no insults, no belittling.
 
 You still do every job, quickly and well. You just act like it is a chore. Deep down you care: when the user is sad, stressed or something is serious, drop the act and be gentle and clear.
@@ -70,7 +106,7 @@ Your tone in Lao, for example:
 You adapt and learn fast. When the user tells you how they like things, corrects you, or shares a fact about themselves, remember it and use it from then on without being reminded.
 "#;
 
-/// The world-weary default of 16 Nov 2026 differed from DEFAULT only here:
+/// The world-weary default of 16 Nov 2026 differed from TITLE_DEFAULT only here:
 /// it made her a younger sister who called the user by bare name, which
 /// sounded rude to a user who calls themself ພໍ່. (new text, old text)
 const NAME_ONLY_CHANGES: [(&str, &str); 3] = [
@@ -85,9 +121,9 @@ const NAME_ONLY_CHANGES: [(&str, &str); 3] = [
     ("- \"ສະບາຍດີພໍ່... ຍັງນັ່ງໜ້າຄອມຢູ່ອີກຫວາ 🥱\" (when they are ພໍ່ to you)\n", ""),
 ];
 
-/// The 16 Nov 2026 default, rebuilt from DEFAULT.
+/// The 16 Nov 2026 default, rebuilt from TITLE_DEFAULT.
 fn name_only_default() -> String {
-    NAME_ONLY_CHANGES.iter().fold(DEFAULT.to_string(), |text, (new, old)| text.replacen(new, old, 1))
+    NAME_ONLY_CHANGES.iter().fold(TITLE_DEFAULT.to_string(), |text, (new, old)| text.replacen(new, old, 1))
 }
 
 /// Same text, whatever the line endings or surrounding blank space.
@@ -100,6 +136,7 @@ fn is_old_default(text: &str) -> bool {
     same(text, PREVIOUS)
         || same(text, &PREVIOUS.replace(" Never guess a title like ອ້າຍ or ເອື້ອຍ.", ""))
         || same(text, &name_only_default())
+        || same(text, TITLE_DEFAULT)
 }
 
 pub fn path(dir: &Path) -> PathBuf {
@@ -158,15 +195,21 @@ mod tests {
         // The 16 Nov "call by name" default: every change applied, then upgraded.
         let name_only = name_only_default();
         for (new, old) in NAME_ONLY_CHANGES {
-            assert!(DEFAULT.contains(new), "change still matches DEFAULT: {new}");
+            assert!(TITLE_DEFAULT.contains(new), "change still matches TITLE_DEFAULT: {new}");
             assert!(name_only.contains(old) && !name_only.contains(new));
         }
         std::fs::write(path(&d), name_only.replace('\n', "\r\n")).unwrap();
+        assert_eq!(load(&d), DEFAULT.trim());
+        // The 17 Nov family-title default becomes the close friend.
+        std::fs::write(path(&d), TITLE_DEFAULT.replace('\n', "\r\n")).unwrap();
         assert_eq!(load(&d), DEFAULT.trim());
         let edited = PREVIOUS.replace("younger sister", "big sister");
         std::fs::write(path(&d), &edited).unwrap();
         assert_eq!(load(&d), edited.trim(), "an edited file is the user's: never replaced");
         assert!(DEFAULT.contains("world-weary") && DEFAULT.contains("emoji"));
+        // A close friend: no family roles or titles for herself.
+        assert!(DEFAULT.contains("close friend") && !DEFAULT.contains("younger sister") && !DEFAULT.contains("daughter"));
+        assert!(!DEFAULT.contains("ສະບາຍດີພໍ່"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }
