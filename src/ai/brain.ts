@@ -189,6 +189,8 @@ export interface ModeView {
   budget: { monthly: number };
   /** Past this month's High-mode limit: switching to High needs a yes. */
   over_budget: boolean;
+  /** The brain is a monthly plan: no modes, so no switch to show. */
+  plan: boolean;
 }
 
 /** brain_mode_set refused: High mode past the monthly limit needs a yes. */

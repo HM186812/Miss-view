@@ -7,6 +7,10 @@
 //! keychain). High is the old single "brain" setting; Normal is
 //! "brain_normal". The current mode is "brain_mode". Safety rules are the
 //! same in both modes.
+//!
+//! A monthly-plan brain (Claude Code / Codex / Antigravity CLI) has no modes:
+//! it costs nothing per message, so it always gets every tool, the full
+//! history and no budget, and the chat hides the mode switch.
 
 use super::commands::{brain_settings, BrainState};
 use super::memory::Memory;
@@ -95,10 +99,34 @@ pub fn settings_for(app: &AppHandle, mem: &Memory, tier: Tier) -> Option<Setting
     }
 }
 
+fn is_plan(s: &Option<Settings>) -> bool {
+    s.as_ref().is_some_and(|s| super::agent_cli::is_subscription(&s.provider))
+}
+
+/// Which brain answers: a plan set as the brain wins over the mode switch
+/// (and runs as High: every tool, full history); a plan picked for Normal
+/// mode is treated the same. `normal` is only asked for when needed.
+pub fn effective(tier: Tier, high: Option<Settings>, normal: impl FnOnce() -> Option<Settings>) -> (Tier, Option<Settings>) {
+    if is_plan(&high) {
+        return (Tier::High, high);
+    }
+    match tier {
+        Tier::High => (Tier::High, high),
+        Tier::Normal => {
+            let n = normal();
+            (if is_plan(&n) { Tier::High } else { Tier::Normal }, n)
+        }
+    }
+}
+
 /// The current mode and its settings.
 pub fn active(app: &AppHandle, mem: &Memory) -> (Tier, Option<Settings>) {
-    let t = tier(app);
-    (t, settings_for(app, mem, t))
+    effective(tier(app), brain_settings(app, mem), || settings_for(app, mem, Tier::Normal))
+}
+
+/// The brain is a monthly plan: no modes, no budget.
+pub fn plan_active(app: &AppHandle, mem: &Memory) -> bool {
+    is_plan(&active(app, mem).1)
 }
 
 pub fn save_for(app: &AppHandle, tier: Tier, settings: &Settings) -> Result<(), String> {
@@ -241,7 +269,7 @@ fn month_spend(mem: &Memory, month: i64) -> f64 {
 /// Before a High-mode message: past the limit she drops to Normal (and says
 /// so); near it she warns once a month. Returns a notice for the user.
 pub fn enforce(app: &AppHandle, mem: &Memory, month_start: Option<i64>) -> Option<String> {
-    if tier(app) != Tier::High {
+    if tier(app) != Tier::High || plan_active(app, mem) {
         return None;
     }
     let month = month_or_now(month_start);
@@ -275,6 +303,8 @@ pub struct ModeView {
     budget: Budget,
     /// This month is past the limit (and not overridden): High mode needs a yes.
     over_budget: bool,
+    /// The brain is a monthly plan: no mode switch to show.
+    plan: bool,
 }
 
 /// Current mode, both modes' models, and spending since local midnight and
@@ -294,6 +324,7 @@ pub fn brain_mode_get(app: AppHandle, state: State<'_, BrainState>, day_start: i
         month,
         budget,
         over_budget,
+        plan: plan_active(&app, &mem),
     })
 }
 
@@ -334,6 +365,9 @@ pub fn brain_budget_set(app: AppHandle, monthly: f64) -> Result<(), String> {
 
 /// The tray's checkbox is a deliberate choice, so it may go past the limit.
 pub fn tray_toggle(app: &AppHandle) {
+    if plan_active(app, &app.state::<BrainState>().mem()) {
+        return sync_tray(app);
+    }
     let next = if tier(app) == Tier::High { Tier::Normal } else { Tier::High };
     if next == Tier::High {
         let month = month_or_now(None);
@@ -348,11 +382,17 @@ pub fn tray_toggle(app: &AppHandle) {
 
 pub fn set(app: &AppHandle, mode: Tier) -> Result<(), String> {
     crate::settings::save(app, MODE_KEY, &mode)?;
-    if let Some(item) = app.try_state::<crate::HighModeItem>() {
-        let _ = item.0.set_checked(mode == Tier::High);
-    }
+    sync_tray(app);
     let _ = app.emit("brain-mode", mode);
     Ok(())
+}
+
+/// The tray's "High mode" checkbox: ticked in High, greyed out for a plan.
+pub fn sync_tray(app: &AppHandle) {
+    let Some(item) = app.try_state::<crate::HighModeItem>() else { return };
+    let plan = app.try_state::<BrainState>().is_some_and(|s| plan_active(app, &s.mem()));
+    let _ = item.0.set_enabled(!plan);
+    let _ = item.0.set_checked(!plan && tier(app) == Tier::High);
 }
 
 #[cfg(test)]
@@ -393,6 +433,23 @@ mod tests {
         // No Gemini key: use the brain that is set up rather than one that can't answer.
         assert_eq!(pick_normal(None, false, Some(high)).unwrap().model, "claude");
         assert_eq!(pick_normal(None, false, None).unwrap().provider, "gemini");
+    }
+
+    #[test]
+    fn a_plan_brain_has_no_modes() {
+        let set = |provider: &str| Some(Settings { provider: provider.into(), base_url: String::new(), model: "m".into(), share_apps: true });
+        // A plan as the brain wins in either mode, and runs with every tool.
+        for t in [Tier::Normal, Tier::High] {
+            let (tier, s) = effective(t, set("codex-cli"), || set("gemini"));
+            assert_eq!((tier, s.unwrap().provider.as_str()), (Tier::High, "codex-cli"));
+        }
+        // A plan picked for Normal mode also gets every tool.
+        assert_eq!(effective(Tier::Normal, set("anthropic"), || set("claude-cli")).0, Tier::High);
+        // API brains keep their modes.
+        let (tier, s) = effective(Tier::Normal, set("anthropic"), || set("gemini"));
+        assert_eq!((tier, s.unwrap().provider.as_str()), (Tier::Normal, "gemini"));
+        assert_eq!(effective(Tier::High, set("anthropic"), || panic!("Normal not needed")).0, Tier::High);
+        assert!(is_plan(&set("antigravity")) && !is_plan(&set("ollama")) && !is_plan(&None));
     }
 
     #[test]

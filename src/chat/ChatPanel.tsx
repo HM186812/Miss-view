@@ -2,59 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { brain, errorText, formatCost, isOverBudget, isPose, localTimeString, needsSettings, type Pose } from "../ai/brain";
 import { voice, type ListenPhase } from "../voice/voice";
-import { tools, type Step } from "../tools/tools";
+import type { Step } from "../tools/tools";
+import { Glyph } from "./glyphs";
 import "@fontsource/noto-sans-lao/400.css";
 import "@fontsource/noto-sans-lao/600.css";
 import "./chat.css";
 import { loadImage, type Attached } from "./images";
 import { ModeButton, OverBudget } from "./ModeButton";
-import { stepsSummary, thinkingText } from "./progress";
-
-const GLYPHS = {
-  mic: (
-    <>
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
-    </>
-  ),
-  gear: (
-    <>
-      <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-      <circle cx="16" cy="7" r="2" />
-      <circle cx="10" cy="17" r="2" />
-    </>
-  ),
-  close: <path d="M7 7l10 10M17 7L7 17" />,
-  image: (
-    <>
-      <rect x="3.5" y="5" width="17" height="14" rx="2" />
-      <circle cx="9" cy="10" r="1.6" />
-      <path d="M20.5 16l-5-5-8.5 8" />
-    </>
-  ),
-  send: <path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" />,
-  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
-  ask: <path d="M9.5 9a2.5 2.5 0 1 1 3.6 2.3c-.7.3-1.1.9-1.1 1.7M12 17h.01" />,
-  stop: <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />,
-};
-
-function Glyph({ name, size = 16 }: { name: keyof typeof GLYPHS; size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      {GLYPHS[name]}
-    </svg>
-  );
-}
-
-function StepMark({ status }: { status: Step["status"] }) {
-  if (status === "running") return <span className="step-mark spin" aria-label="ກຳລັງເຮັດ" />;
-  const name = status === "done" ? "check" : status === "asking" ? "ask" : "close";
-  return (
-    <span className="step-mark">
-      <Glyph name={name} size={14} />
-    </span>
-  );
-}
+import { thinkingText } from "./progress";
 
 /** Text from the voice side (a transcript or a notice). `n` makes repeats distinct. */
 export interface VoiceInput {
@@ -77,10 +32,12 @@ interface Props {
   steps: Step[];
   /** A new message is about to be sent (clear old steps). */
   onSendStart: () => void;
+  /** She started / stopped answering. */
+  onBusy: (busy: boolean) => void;
 }
 
 export function ChatPanel(props: Props) {
-  const { onTalk, onReplyDone, onOpenSettings, onClose, voiceInput, voiceNotice, phase, steps, onSendStart } = props;
+  const { onTalk, onReplyDone, onOpenSettings, onClose, voiceInput, voiceNotice, phase, steps, onSendStart, onBusy } = props;
   const [lastReply, setLastReply] = useState<string | null>(null);
   const [streaming, setStreaming] = useState("");
   const [busy, setBusy] = useState(false);
@@ -114,6 +71,12 @@ export function ChatPanel(props: Props) {
   const busyRef = useRef(false);
   /** Seconds since the message was sent, while waiting for her. */
   const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    onBusy(busy);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+  useEffect(() => () => onBusy(false), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!busy) return;
@@ -233,36 +196,9 @@ export function ChatPanel(props: Props) {
   const thinking = thinkingText(elapsed, steps);
   const bubble =
     listening ?? (busy ? streaming || (heard ? `🗣️ “${heard}”\n${thinking}` : thinking) : (notice ?? lastReply));
-  const stepList = (
-    <ol>
-      {steps.map((st) => (
-        <li key={`${st.step}-${st.call_id}`} className={st.status} title={st.detail}>
-          <StepMark status={st.status} />
-          <span>{st.summary}</span>
-        </li>
-      ))}
-    </ol>
-  );
-
+  // The steps themselves are in the activity pane, left of her.
   return (
     <div className="chat" data-hit>
-      {busy && steps.length > 0 && (
-        <div className="steps" aria-live="polite">
-          {stepList}
-          <button type="button" className="stop-btn" onClick={() => tools.stop()}>
-            <Glyph name="stop" size={14} /> ຢຸດ <kbd>Esc</kbd>
-          </button>
-        </div>
-      )}
-      {!busy && steps.length > 0 && (
-        <details className="steps steps-done">
-          <summary>
-            <StepMark status={steps.some((s) => s.status === "error" || s.status === "denied") ? "error" : "done"} />
-            {stepsSummary(steps)}
-          </summary>
-          {stepList}
-        </details>
-      )}
       {bubble && (
         <div className={`bubble ${listening ? "listening" : ""} ${busy && !streaming ? "thinking" : ""}`} ref={bubbleRef}>
           {bubble}

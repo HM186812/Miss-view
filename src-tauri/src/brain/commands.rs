@@ -506,7 +506,10 @@ pub fn save_settings(
             crate::voice::reload_voice(&app); // the Lao voice uses this key too
         }
     }
-    mode::save_for(&app, tier.unwrap_or(mode::Tier::High), &settings)?;
+    // A monthly plan has no modes: it is always the one brain.
+    let tier = if super::agent_cli::is_subscription(&settings.provider) { mode::Tier::High } else { tier.unwrap_or(mode::Tier::High) };
+    mode::save_for(&app, tier, &settings)?;
+    mode::sync_tray(&app);
     let _ = app.emit("brain-mode", mode::tier(&app)); // the chat's mode button shows the model
     Ok(())
 }

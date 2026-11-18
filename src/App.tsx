@@ -6,6 +6,7 @@ import { Character } from "./character/Character";
 import { useCompanion } from "./character/useCompanion";
 import { EXIT_MS } from "./character/states";
 import { ChatPanel, type VoiceInput } from "./chat/ChatPanel";
+import { ActivityPane, WorksPane } from "./chat/SidePanes";
 import { useClickThrough } from "./desktop/useClickThrough";
 import { useCallState, useVoice, voice, voiceErrorText } from "./voice/voice";
 import { CallBar } from "./voice/CallBar";
@@ -33,7 +34,7 @@ function App() {
   // What's playing (YouTube, Spotify…): a small player card above her.
   const { info: track } = useNowPlaying();
   const quietMode = look?.quiet ?? false;
-  const { state, ledgeKind, facing, force, setFrozen, isGrabbed, handlers } = useCompanion(
+  const { state, ledgeKind, facing, force, setFrozen, isGrabbed, setWide, handlers } = useCompanion(
     look?.character.speed ?? 1,
     look?.character.scale ?? 1,
     // While music plays she sits and listens (not in quiet mode: she stays put).
@@ -41,6 +42,11 @@ function App() {
   );
   const [panel, setPanel] = useState<Panel>("none");
   const quiet = look?.quiet ?? false;
+  /** She is answering a message (the activity pane counts the seconds). */
+  const [chatBusy, setChatBusy] = useState(false);
+
+  // Chat open: a bigger window, room for long replies and the side panes.
+  useEffect(() => setWide(panel === "chat"), [panel, setWide]);
 
   // Size, speed, sunglasses and quiet mode come from the settings window.
   useEffect(() => {
@@ -272,8 +278,11 @@ function App() {
             activity.clearSteps();
             setThinking(true);
           }}
+          onBusy={setChatBusy}
         />
       )}
+      <div className={panel === "chat" ? "ground open" : "ground"}>
+        {panel === "chat" && <ActivityPane steps={activity.steps} busy={chatBusy} />}
       <Character
         state={state}
         facing={facing}
@@ -292,6 +301,8 @@ function App() {
         inCall={inCall}
         onCall={toggleCall}
       />
+        {panel === "chat" && <WorksPane />}
+      </div>
       {menuAt && <ContextMenu at={menuAt} quiet={quiet} inCall={inCall} onAction={onMenuAction} onClose={() => setMenuAt(null)} />}
     </main>
   );

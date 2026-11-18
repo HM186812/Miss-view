@@ -167,7 +167,12 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
         )}
       </div>
 
-      {!compact && (
+      {!compact && plan && (
+        <span className="muted url-hint">
+          ແພັກເກັດລາຍເດືອນບໍ່ມີໂມດ 🟢/🔴: ໃຊ້ສະໝອງດຽວນີ້ສະເໝີ, tool ທຸກຢ່າງ, ບໍ່ນັບງົບ.
+        </span>
+      )}
+      {!compact && !plan && (
         <>
           <div className="tabs tier-pick" role="tablist" aria-label="ຕັ້ງ model ຂອງໂມດໃດ">
             {(["normal", "high"] as const).map((t) => (

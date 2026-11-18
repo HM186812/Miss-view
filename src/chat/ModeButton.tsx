@@ -23,7 +23,8 @@ export function ModeButton({ refresh, disabled }: { refresh: number; disabled?: 
     if (refresh) load();
   }, [refresh]);
 
-  if (!view) return null;
+  // A monthly plan has no Normal/High modes.
+  if (!view || view.plan) return null;
   const high = view.mode === "high";
   const model = (high ? view.high : view.normal)?.model ?? "?";
   const limit = view.budget.monthly > 0 ? ` / ງົບ $${view.budget.monthly.toFixed(2)}` : "";

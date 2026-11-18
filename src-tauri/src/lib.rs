@@ -171,6 +171,8 @@ pub fn run() {
             brain::accounts::plan_logout,
             docs::doc_get,
             docs::doc_recent,
+            docs::doc_works,
+            docs::doc_focus,
             docs::doc_open_external,
             docs::doc_reveal,
             docs::doc_show,
@@ -230,6 +232,7 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &high_mode, &sep1, &chat, &doc, &stop, &poses, &sep2, &quit])?;
             app.manage(QuietItem(quiet));
             app.manage(HighModeItem(high_mode));
+            brain::mode::sync_tray(app.handle()); // greyed out when the brain is a monthly plan
 
             TrayIconBuilder::with_id("main-tray")
                 .icon(app.default_window_icon().unwrap().clone())

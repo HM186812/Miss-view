@@ -5,6 +5,7 @@ import {
   getCurrentWindow,
   monitorFromPoint,
   PhysicalPosition,
+  PhysicalSize,
   type Monitor,
 } from "@tauri-apps/api/window";
 import { durationOf, pickNext, type CharState } from "./states";
@@ -20,6 +21,7 @@ import {
 import { choosePerch, listPerches, perchSpots, perchStillThere } from "../desktop/perches";
 import { dropSpot } from "../desktop/drop";
 import { cardRect, SEAT_X, type CardRect } from "../media/player";
+import { chatSize, regrow } from "../desktop/grow";
 
 const GRAVITY = 2600; // logical px / s²
 const WALK_SPEED = 55; // logical px / s
@@ -57,6 +59,11 @@ interface Brain {
   area: Area | null;
   winW: number;
   winH: number;
+  /** Her window's normal size (chat closed), physical px. */
+  baseW: number;
+  baseH: number;
+  /** Chat open: the window is bigger (wanted even before setup finished). */
+  wide: boolean;
   scale: number;
   grabOffset: { x: number; y: number };
   press: { x: number; y: number } | null;
@@ -125,6 +132,9 @@ export function useCompanion(speed = 1, size = 1, music = false) {
     area: null,
     winW: 0,
     winH: 0,
+    baseW: 0,
+    baseH: 0,
+    wide: false,
     scale: 1,
     grabOffset: { x: 0, y: 0 },
     press: null,
@@ -172,8 +182,8 @@ export function useCompanion(speed = 1, size = 1, music = false) {
       const k = b.current;
       k.area = areaOf(monitor);
       k.scale = monitor?.scaleFactor ?? window.devicePixelRatio;
-      k.winW = size.width;
-      k.winH = size.height;
+      k.winW = k.baseW = size.width;
+      k.winH = k.baseH = size.height;
       // Step out of a door on the floor, near the right edge.
       if (k.area) {
         k.x = k.area.x + k.area.w - k.winW - 80 * k.scale;
@@ -184,6 +194,7 @@ export function useCompanion(speed = 1, size = 1, music = false) {
         k.y = pos.y;
         enter("fall");
       }
+      if (k.wide) setWide(true); // the chat opened before she was set up
 
       let last = performance.now();
       const tick = (now: number) => {
@@ -503,6 +514,31 @@ export function useCompanion(speed = 1, size = 1, music = false) {
 
   const isGrabbed = useCallback(() => b.current.state === "grabbed", []);
 
+  /**
+   * Chat open: make her window bigger (room for a long reply and the two side
+   * panes), feet in the same spot; closed: back to normal. The main loop
+   * then keeps the bigger window on screen.
+   */
+  const setWide = useCallback((wide: boolean) => {
+    const k = b.current;
+    k.wide = wide;
+    if (!k.area || !k.baseW) return;
+    const base = { w: k.baseW, h: k.baseH };
+    const to = wide ? chatSize(base, k.y + k.winH, k.area, k.scale) : base;
+    if (to.w === k.winW && to.h === k.winH) return;
+    const p = regrow(k.x, k.y, { w: k.winW, h: k.winH }, to);
+    k.x = p.x;
+    k.y = p.y;
+    k.winW = to.w;
+    k.winH = to.h;
+    k.lastSent = { x: p.x, y: p.y };
+    const win = getCurrentWindow();
+    // Growing: move first so the bigger window never pokes below the taskbar.
+    const move = () => win.setPosition(new PhysicalPosition(p.x, p.y));
+    const size = () => win.setSize(new PhysicalSize(to.w, to.h));
+    void (wide ? move().then(size) : size().then(move)).catch(() => {});
+  }, []);
+
   return {
     state,
     onLedge,
@@ -511,6 +547,7 @@ export function useCompanion(speed = 1, size = 1, music = false) {
     force,
     setFrozen,
     isGrabbed,
+    setWide,
     handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
   };
 }

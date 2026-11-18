@@ -79,6 +79,8 @@ impl DocState {
 pub fn wrote(app: &AppHandle, path: &Path) {
     let Some(state) = app.try_state::<DocState>() else { return };
     state.add(path);
+    // The chat's "works" pane lists it right away.
+    let _ = app.emit_to("main", "doc-written", path.to_string_lossy().into_owned());
     if kind_of(path).is_none() {
         return;
     }
@@ -140,6 +142,51 @@ pub fn doc_recent(state: State<'_, DocState>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// One thing she made this session, for the chat's "works" pane.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Work {
+    pub path: String,
+    pub name: String,
+    /// None: not shown in the document window (opens in its own app).
+    pub kind: Option<Kind>,
+}
+
+impl DocState {
+    fn works(&self) -> Vec<Work> {
+        let list = self.recent.lock().map(|r| r.clone()).unwrap_or_default();
+        list.into_iter()
+            .map(|p| Work {
+                name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                kind: kind_of(&p),
+                path: p.to_string_lossy().into_owned(),
+            })
+            .collect()
+    }
+}
+
+/// Everything she wrote this session, newest first (documents and other files).
+#[tauri::command]
+pub fn doc_works(state: State<'_, DocState>) -> Vec<Work> {
+    state.works()
+}
+
+/// Open one of her works: documents in the document window, anything else
+/// in its own app. Only files she wrote.
+#[tauri::command]
+pub fn doc_focus(app: AppHandle, state: State<'_, DocState>, path: String) -> Result<(), String> {
+    let p = checked(&state, &path)?;
+    if kind_of(&p).is_none() {
+        return app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string());
+    }
+    let _ = app.emit_to(WINDOW, "doc-open", path);
+    if let Some(w) = app.get_webview_window(WINDOW) {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
 /// Open in the user's default app.
 #[tauri::command]
 pub fn doc_open_external(app: AppHandle, state: State<'_, DocState>, path: String) -> Result<(), String> {
@@ -194,6 +241,16 @@ mod tests {
         s.add(Path::new("a.md"));
         assert_eq!(s.newest(), Some(PathBuf::from("a.md")));
         assert_eq!(s.recent.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn works_list_every_file_newest_first() {
+        let s = DocState::default();
+        s.add(Path::new(r"C:\n\a.md"));
+        s.add(Path::new(r"C:\out\logo.png"));
+        let w = s.works();
+        assert_eq!(w.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["logo.png", "a.md"]);
+        assert_eq!((w[0].kind.clone(), w[1].kind.clone()), (None, Some(Kind::Markdown)));
     }
 
     #[test]

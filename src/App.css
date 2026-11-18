@@ -24,6 +24,10 @@ body,
   align-items: center;
   justify-content: flex-end;
 }
+/* Only the chat gives up room (its bubble scrolls); everything else keeps its size. */
+.stage > :not(.chat) {
+  flex-shrink: 0;
+}
 
 /* ---------- Character ---------- */
 .char {

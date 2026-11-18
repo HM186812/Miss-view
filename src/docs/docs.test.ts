@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { folderOf, safeLink, svgSrc } from "./docs";
+import { badgeOf, folderOf, safeLink, svgSrc } from "./docs";
 
 describe("document window helpers", () => {
   it("only lets web and mail links out", () => {
@@ -21,5 +21,15 @@ describe("document window helpers", () => {
     expect(folderOf(String.raw`C:\Users\a\Documents\Miss Viwe\ບັນທຶກ\note.md`)).toBe(String.raw`C:\Users\a\Documents\Miss Viwe\ບັນທຶກ`);
     expect(folderOf("C:/notes/a.md")).toBe("C:/notes");
     expect(folderOf("note.md")).toBe("");
+  });
+});
+
+describe("badgeOf", () => {
+  it("labels a work by its extension", () => {
+    expect(badgeOf("ແຜນ.md")).toBe("MD");
+    expect(badgeOf("logo.svg")).toBe("SVG");
+    expect(badgeOf("noext")).toBe("FILE");
+    expect(badgeOf(".hidden")).toBe("FILE");
+    expect(badgeOf("a.markdown")).toBe("FILE");
   });
 });
