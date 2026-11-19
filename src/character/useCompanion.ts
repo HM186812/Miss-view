@@ -5,6 +5,7 @@ import {
   cursorPosition,
   getCurrentWindow,
   monitorFromPoint,
+  primaryMonitor,
   PhysicalPosition,
   PhysicalSize,
   type Monitor,
@@ -22,7 +23,7 @@ import {
 import { choosePerch, listPerches, perchSpots, perchStillThere } from "../desktop/perches";
 import { dropSpot } from "../desktop/drop";
 import { cardRect, SEAT_X, type CardRect } from "../media/player";
-import { chatSize, regrow } from "../desktop/grow";
+import { BASE_H, BASE_W, chatSize, regrow, resizeHidden } from "../desktop/grow";
 
 const GRAVITY = 2600; // logical px / s²
 const WALK_SPEED = 55; // logical px / s
@@ -177,16 +178,16 @@ export function useCompanion(speed = 1, size = 1, music = false) {
     const showAnyway = window.setTimeout(() => void win.show().catch(() => {}), 3000);
 
     (async () => {
-      const [monitor, size, pos] = await Promise.all([
-        currentMonitor(),
-        win.outerSize(),
-        win.outerPosition(),
-      ]);
+      // The window starts hidden, and a hidden window may not know its screen:
+      // then use the main one, or she fell from the top of the screen.
+      const [current, size, pos] = await Promise.all([currentMonitor(), win.outerSize(), win.outerPosition()]);
+      const monitor = current ?? (await primaryMonitor().catch(() => null));
       const k = b.current;
       k.area = areaOf(monitor);
       k.scale = monitor?.scaleFactor ?? window.devicePixelRatio;
-      k.winW = k.baseW = size.width;
-      k.winH = k.baseH = size.height;
+      // Her size from the config and the screen's scale (a hidden window's size can be stale).
+      k.winW = k.baseW = monitor ? Math.round(BASE_W * k.scale) : size.width;
+      k.winH = k.baseH = monitor ? Math.round(BASE_H * k.scale) : size.height;
       // Step out of a door on the floor, near the right edge.
       if (k.area) {
         k.x = k.area.x + k.area.w - k.winW - 80 * k.scale;
@@ -200,7 +201,9 @@ export function useCompanion(speed = 1, size = 1, music = false) {
       // The window starts hidden (tauri.conf.json): put it in her spot first,
       // then show it, so she doesn't flash up mid-screen and jump.
       k.lastSent = { x: k.x, y: k.y };
-      await win.setPosition(new PhysicalPosition(k.x, k.y)).catch(() => {});
+      await invoke("set_window_bounds", { x: k.x, y: k.y, w: k.winW, h: k.winH }).catch(() =>
+        win.setPosition(new PhysicalPosition(k.x, k.y)).catch(() => {}),
+      );
       await win.show().catch(() => {});
       window.clearTimeout(showAnyway);
       if (k.wide) setWide(true); // the chat opened before she was set up
@@ -542,11 +545,14 @@ export function useCompanion(speed = 1, size = 1, music = false) {
     k.winW = to.w;
     k.winH = to.h;
     k.lastSent = { x: p.x, y: p.y };
-    // One step: moving and resizing separately showed her jumping for a frame.
-    void invoke("set_window_bounds", { x: p.x, y: p.y, w: to.w, h: to.h }).catch(() => {
-      const win = getCurrentWindow();
-      void win.setPosition(new PhysicalPosition(p.x, p.y)).then(() => win.setSize(new PhysicalSize(to.w, to.h)));
-    });
+    // One step (moving and resizing separately jumped), with the page hidden
+    // until it is redrawn at the new size (see resizeHidden).
+    const apply = () =>
+      invoke("set_window_bounds", { x: p.x, y: p.y, w: to.w, h: to.h }).catch(() => {
+        const win = getCurrentWindow();
+        return win.setPosition(new PhysicalPosition(p.x, p.y)).then(() => win.setSize(new PhysicalSize(to.w, to.h)));
+      });
+    void resizeHidden(apply, to);
   }, []);
 
   return {

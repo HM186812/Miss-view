@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_H, CHAT_W, chatSize, regrow } from "./grow";
+import { CHAT_H, CHAT_W, chatSize, pageIs, regrow } from "./grow";
 
 const area = { x: 0, y: 0, w: 1920, h: 1040 };
 const base = { w: 300, h: 440 };
@@ -28,5 +28,15 @@ describe("regrow", () => {
     expect(p.y + to.h).toBe(600 + from.h);
     // And back again.
     expect(regrow(p.x, p.y, to, from)).toEqual({ x: 1000, y: 600 });
+  });
+});
+
+describe("pageIs", () => {
+  it("matches the window size in physical px, allowing rounding", () => {
+    // 720x820 logical at 125% = 900x1025 physical.
+    expect(pageIs({ w: 900, h: 1025 }, { w: 720, h: 820 }, 1.25)).toBe(true);
+    expect(pageIs({ w: 901, h: 1024 }, { w: 720, h: 820 }, 1.25)).toBe(true);
+    // Still the small window.
+    expect(pageIs({ w: 900, h: 1025 }, { w: 300, h: 440 }, 1.25)).toBe(false);
   });
 });

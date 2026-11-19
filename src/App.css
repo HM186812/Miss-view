@@ -17,6 +17,11 @@ body,
   user-select: none;
 }
 
+/* While her window resizes (grow.ts resizeHidden): an empty frame, not a jump. */
+.regrowing .stage {
+  visibility: hidden;
+}
+
 .stage {
   height: 100%;
   display: flex;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Pose } from "./ai/brain";
@@ -68,7 +68,9 @@ function App() {
   };
 
   // Chat open: a bigger window, room for long replies and the side panes.
-  useEffect(() => setWide(panel === "chat"), [panel, setWide]);
+  // Before paint: the page hides while the window resizes (grow.ts resizeHidden),
+  // so the chat never shows squeezed into the small window first.
+  useLayoutEffect(() => setWide(panel === "chat"), [panel, setWide]);
 
   // Size, speed, sunglasses and quiet mode come from the settings window.
   useEffect(() => {
