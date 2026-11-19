@@ -297,7 +297,6 @@
   padding: 4px 4px 4px 10px;
   background: var(--c-surface);
   border: 1px solid var(--c-line);
-  border-left: 2px solid var(--c-silver);
   border-radius: 8px;
   color: var(--c-silver);
   font-size: 12px;
