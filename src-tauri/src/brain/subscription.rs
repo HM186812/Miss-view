@@ -73,6 +73,7 @@ pub async fn run_cli(run: &Run, on_chunk: &(dyn Fn(String) + Send + Sync)) -> an
         .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no console flashing up
+    let started = std::time::Instant::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -104,7 +105,10 @@ pub async fn run_cli(run: &Run, on_chunk: &(dyn Fn(String) + Send + Sync)) -> an
                 let _ = child.kill().await;
                 return Err(BrainError::Timeout(run.quiet.as_secs()).into());
             }
-            Ok(Ok(Some(l))) => l,
+            Ok(Ok(Some(l))) => {
+                reply.startup_ms.get_or_insert(started.elapsed().as_millis() as u64);
+                l
+            }
             Ok(_) => break, // end of output
         };
         match agent_cli::parse_line(cli, &line) {

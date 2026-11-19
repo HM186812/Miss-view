@@ -4,6 +4,7 @@ use super::errors::{classify, BrainError};
 use super::filter::ReplyFilter;
 use super::memory::Memory;
 use super::mode;
+use super::timing;
 use super::usage::{self, Usage};
 use super::{make_provider, prompt, secrets, ChatRequest, Msg, Role, Settings, ToolResult};
 use crate::tools::{self, ToolState};
@@ -152,6 +153,9 @@ pub async fn chat_send(
     req.tools = mode::tools_for(tier, tool_state.offered());
     let mut suggest_high = None;
     let task = tools::TaskGuard::begin(&app);
+    // How long each part takes (timing.jsonl in the app data folder).
+    let clock = timing::Clock::default();
+    let timing_base = timing::Record::new(&local_time, &settings.provider, &settings.model, &req);
 
     let filter = Mutex::new(ReplyFilter::default());
     let speech = crate::voice::ReplySpeech::begin(&app);
@@ -161,6 +165,7 @@ pub async fn chat_send(
     let on_chunk = |chunk: String| {
         let visible = filter.lock().map(|mut f| f.push(&chunk)).unwrap_or_default();
         if !visible.is_empty() {
+            clock.text();
             if need_sep.swap(false, Ordering::SeqCst) {
                 let _ = emit_app.emit("reply-chunk", "\n".to_string());
             }
@@ -182,6 +187,7 @@ pub async fn chat_send(
     let mut step = 0usize;
     let mut rounds = 0usize;
     loop {
+        clock.round_start();
         let result = tokio::select! {
             r = provider.chat(req.clone(), &on_chunk) => Some(r),
             _ = until_cancelled(&tool_state) => None,
@@ -192,6 +198,7 @@ pub async fn chat_send(
                 break;
             }
             Some(Ok(r)) => {
+                clock.model_done(r.startup_ms);
                 used.add(&r.usage);
                 last_truncated = r.truncated;
                 last_usage = r.usage.clone();
@@ -208,6 +215,7 @@ pub async fn chat_send(
                 err => {
                     speech.cancel();
                     if texts.is_empty() && actions.is_empty() {
+                        timing::save(&app, &clock, &timing_base, &format!("error: {err:?}"));
                         return Err(err);
                     }
                     // Keep what was already done and said.
@@ -283,12 +291,20 @@ pub async fn chat_send(
             results.results.push(r);
         }
         req.messages.push(results);
+        clock.tools_done(reply.calls.len());
         if tool_state.cancelled() {
             notice = Some(STOPPED.to_string());
             break;
         }
     }
     drop(task);
+    let outcome = match (&late_error, notice.as_deref()) {
+        (Some(e), _) => format!("error: {e:?}"),
+        (None, Some(STOPPED)) => "stopped".into(),
+        (None, Some(TOO_MANY_STEPS)) => "too many steps".into(),
+        _ => "ok".into(),
+    };
+    timing::save(&app, &clock, &timing_base, &outcome);
     if let Some(tail) = filter.lock().ok().map(|mut f| f.finish()).filter(|t| !t.is_empty()) {
         speech.push(&tail);
     }

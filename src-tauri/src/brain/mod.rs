@@ -20,6 +20,7 @@ pub mod quota;
 pub mod secrets;
 pub mod sse;
 pub mod subscription;
+pub mod timing;
 pub mod turn;
 pub mod usage;
 pub mod wait;
@@ -122,6 +123,8 @@ pub struct ChatReply {
     pub usage: usage::Usage,
     /// Rate limits from the response headers, if the provider sends them.
     pub limits: Option<usage::RateLimits>,
+    /// Plan CLIs: milliseconds from starting the process to its first output.
+    pub startup_ms: Option<u64>,
 }
 
 /// Streamed text goes to `on_chunk`; the complete reply is returned.

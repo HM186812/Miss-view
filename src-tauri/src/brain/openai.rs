@@ -362,7 +362,7 @@ impl Provider for OpenAiCompat {
             }
         }
         let (calls, raw) = calls.finish();
-        Ok(ChatReply { text: full, calls, raw, truncated, usage: used, limits })
+        Ok(ChatReply { text: full, calls, raw, truncated, usage: used, limits, startup_ms: None })
     }
 }
 

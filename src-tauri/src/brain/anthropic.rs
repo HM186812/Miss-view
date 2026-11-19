@@ -259,7 +259,7 @@ impl Turn {
             calls.push(ToolCall { id: field("id"), name: field("name"), input });
         }
         let blocks: Vec<Value> = self.blocks.into_iter().filter(|b| !b.is_null()).collect();
-        ChatReply { text, calls, raw: Some(Value::Array(blocks)), truncated: self.truncated, usage: self.usage, limits: None }
+        ChatReply { text, calls, raw: Some(Value::Array(blocks)), truncated: self.truncated, usage: self.usage, limits: None, startup_ms: None }
     }
 }
 
