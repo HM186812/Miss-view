@@ -3,7 +3,7 @@ import type { SavedStep, SavedWork } from "../ai/brain";
 import { badgeOf, docs } from "../docs/docs";
 import { Glyph, StepMark } from "./glyphs";
 import { stepsSummary, thinkingText } from "./progress";
-import type { Turn } from "./turns";
+import { baseName, type Turn } from "./turns";
 
 interface ListProps {
   turns: Turn[];
@@ -12,12 +12,16 @@ interface ListProps {
   onPick: (key: number) => void;
   /** Drop a message that is still waiting to be sent. */
   onUnqueue: (key: number) => void;
+  /** Reply to this message (the next one goes with it and her answer). */
+  onReply: (key: number) => void;
+  /** Put this message back in the input box to change and send again. */
+  onReuse: (key: number) => void;
   onClose: () => void;
 }
 
 /** Side menu right of the chat: the messages sent in this chat. Clicking one
- *  shows her answer to it in the bubble. */
-export function SentList({ turns, openKey, onPick, onUnqueue, onClose }: ListProps) {
+ *  shows her answer to it in the bubble; ↩ replies to it, ✎ uses it again. */
+export function SentList({ turns, openKey, onPick, onUnqueue, onReply, onReuse, onClose }: ListProps) {
   const listRef = useRef<HTMLOListElement>(null);
 
   // A new message: keep the newest in view.
@@ -47,6 +51,11 @@ export function SentList({ turns, openKey, onPick, onUnqueue, onClose }: ListPro
                 aria-current={t.key === openKey}
                 title={t.user}
               >
+                {t.quote && (
+                  <span className="sent-quote" title={t.quote}>
+                    <Glyph name="reply" size={11} /> {t.quote}
+                  </span>
+                )}
                 <span className="sent-text">{t.user}</span>
                 {(t.pics > 0 || t.files.length > 0 || t.status !== "done") && (
                   <span className="sent-tags">
@@ -56,7 +65,7 @@ export function SentList({ turns, openKey, onPick, onUnqueue, onClose }: ListPro
                       </span>
                     )}
                     {t.files.length > 0 && (
-                      <span className="turn-tag" title={t.files.join("\n")}>
+                      <span className="turn-tag" title={t.files.map(baseName).join("\n")}>
                         <Glyph name="file" size={12} /> {t.files.length}
                       </span>
                     )}
@@ -66,10 +75,21 @@ export function SentList({ turns, openKey, onPick, onUnqueue, onClose }: ListPro
                   </span>
                 )}
               </button>
-              {t.status === "queued" && (
+              {t.status === "queued" ? (
                 <button type="button" className="turn-x" onClick={() => onUnqueue(t.key)} aria-label="ບໍ່ສົ່ງຂໍ້ຄວາມນີ້" title="ບໍ່ສົ່ງ">
                   <Glyph name="close" size={12} />
                 </button>
+              ) : (
+                <span className="sent-acts">
+                  {t.status === "done" && (
+                    <button type="button" className="turn-x" onClick={() => onReply(t.key)} aria-label="ຕອບກັບຂໍ້ຄວາມນີ້" title="ຕອບກັບ: ລົມເລື່ອງນີ້ຕໍ່">
+                      <Glyph name="reply" size={13} />
+                    </button>
+                  )}
+                  <button type="button" className="turn-x" onClick={() => onReuse(t.key)} aria-label="ໃຊ້ຂໍ້ຄວາມນີ້ອີກ" title="ໃຊ້ອີກ: ເອົາໃສ່ກ່ອງພິມ ເພື່ອແກ້ ແລ້ວສົ່ງໃໝ່">
+                    <Glyph name="edit" size={13} />
+                  </button>
+                </span>
               )}
             </li>
           ))}
@@ -91,11 +111,13 @@ interface ReplyProps {
   streaming: string;
   /** Opening a file failed (moved, deleted). */
   onError: (message: string) => void;
+  /** Reply to the message shown. */
+  onReply: (key: number) => void;
 }
 
 /** Her answer to one message, in the bubble above the input box: the steps
  *  she took (one line, opens into the list), her words, then the files she made. */
-export function ReplyBubble({ turn, liveSteps, liveWorks, elapsed, streaming, onError }: ReplyProps) {
+export function ReplyBubble({ turn, liveSteps, liveWorks, elapsed, streaming, onError, onReply }: ReplyProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [stepsOpen, setStepsOpen] = useState(false);
   const answering = turn?.status === "answering";
@@ -118,8 +140,15 @@ export function ReplyBubble({ turn, liveSteps, liveWorks, elapsed, streaming, on
   const thinking = answering && !streaming;
   return (
     <div className={`bubble reply ${turn.status === "failed" ? "failed" : ""}`} ref={ref}>
-      <div className="reply-q" title={turn.user}>
-        {turn.user}
+      <div className="reply-q">
+        <span className="reply-q-text" title={turn.quote ? `ຕອບກັບ: ${turn.quote}\n${turn.user}` : turn.user}>
+          {turn.quote && <Glyph name="reply" size={11} />} {turn.user}
+        </span>
+        {turn.status === "done" && (
+          <button type="button" className="reply-q-btn" onClick={() => onReply(turn.key)} title="ຕອບກັບຂໍ້ນີ້: ລົມເລື່ອງນີ້ຕໍ່">
+            <Glyph name="reply" size={12} /> ຕອບກັບ
+          </button>
+        )}
       </div>
       {steps.length > 0 && (
         <StepsLine steps={steps} answering={answering} seconds={answering ? elapsed : turn.secs} open={stepsOpen} onToggle={() => setStepsOpen((o) => !o)} />

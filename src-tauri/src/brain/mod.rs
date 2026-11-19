@@ -22,6 +22,7 @@ pub mod openai;
 pub mod personality;
 pub mod prompt;
 pub mod quota;
+pub mod reply_to;
 pub mod secrets;
 pub mod sse;
 pub mod subscription;

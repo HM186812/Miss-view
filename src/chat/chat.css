@@ -289,6 +289,95 @@
   color: var(--c-text);
 }
 
+/* "Replying to: …" above the input box, while a reply is being written. */
+.chat-replying {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-left: 2px solid var(--c-silver);
+  border-radius: 8px;
+  color: var(--c-silver);
+  font-size: 12px;
+}
+.chat-replying-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-replying-text span {
+  color: var(--c-text);
+}
+.chat-replying button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--c-silver);
+  cursor: pointer;
+}
+.chat-replying button:hover {
+  background: var(--c-raise);
+  color: var(--c-text);
+}
+
+/* The question line of the bubble (log.css .reply-q): text, then "↩ ຕອບກັບ". */
+.reply-q-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reply-q-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--c-line);
+  border-radius: 6px;
+  background: none;
+  color: var(--c-silver);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.reply-q-btn:hover {
+  border-color: var(--c-line-strong);
+  color: var(--c-text);
+}
+/* Sent messages menu: what a message replied to, and its ↩ / ✎ buttons. */
+.sent-quote {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--c-graphite);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sent-acts {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.reply-q-btn:focus-visible,
+.chat-replying button:focus-visible {
+  outline: 2px solid var(--c-text);
+  outline-offset: 1px;
+}
+
 /* Files dragged over the chat: say where to let go. */
 .chat.dropping .chat-row {
   border-color: var(--c-text);

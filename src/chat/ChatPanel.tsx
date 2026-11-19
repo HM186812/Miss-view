@@ -22,10 +22,16 @@ import "./log.css";
 import { ChatList } from "./ChatList";
 import { ReplyBubble, SentList } from "./ChatLog";
 import { type Attached } from "./images";
-import { addDocs, defaultText, docBadge, MAX_DOCS, MAX_PICS, type AttachedDoc } from "./attach";
+import { addDocs, defaultText, MAX_DOCS, MAX_PICS, type AttachedDoc } from "./attach";
 import { useAttachments } from "./useAttachments";
+import { Outgoing } from "./Outgoing";
 import { ModeButton, OverBudget } from "./ModeButton";
-import { baseName, newTurn, nextQueued, patchTurn, takeQueued, turnsFrom, type Turn } from "./turns";
+import { baseName, newTurn, nextQueued, patchTurn, quoteLine, takeQueued, turnsFrom, type Turn } from "./turns";
+
+/** An earlier message and her answer, which a new message replies to. */
+type Quote = { user: string; reply: string };
+/** What goes with a queued message besides its words. */
+type Extras = { pics: Attached[]; docs: AttachedDoc[]; quote: Quote | null };
 
 /** Text from the voice side (a transcript or a notice). `n` makes repeats distinct. */
 export interface VoiceInput {
@@ -75,6 +81,8 @@ export function ChatPanel(props: Props) {
   /** Pictures and files waiting to be sent with the next message. */
   const attach = useAttachments(setNotice);
   const { pics, setPics, docs, setDocs } = attach;
+  /** The earlier message (and her answer) the next one replies to. */
+  const [replyTo, setReplyTo] = useState<Quote | null>(null);
   /** She said High mode is needed for this message (the text to send again). */
   const [suggest, setSuggest] = useState<string | null>(null);
   /** Bumped after each reply so the mode button's spending is current. */
@@ -85,8 +93,8 @@ export function ChatPanel(props: Props) {
   const busyRef = useRef(false);
   /** Keys for new turns (saved ones are numbered from 1 when a chat loads). */
   const keyRef = useRef(1_000_000);
-  /** Pictures and files of queued messages, by turn key. */
-  const queuedFiles = useRef(new Map<number, { pics: Attached[]; docs: AttachedDoc[] }>());
+  /** Pictures, files and the replied-to message of queued messages, by turn key. */
+  const queuedFiles = useRef(new Map<number, Extras>());
   /** Seconds since the message was sent, while waiting for her. */
   const [elapsed, setElapsed] = useState(0);
   /** Latest turns and typed text, for the stop listener. */
@@ -100,6 +108,24 @@ export function ChatPanel(props: Props) {
     setOpenKey(loaded.length ? loaded[loaded.length - 1].key : null);
     setSuggest(null);
     setOverBudget(null);
+    setReplyTo(null);
+  }
+
+  /** Reply to an earlier message: the next one goes with it and her answer. */
+  function replyToTurn(key: number) {
+    const t = turns.find((x) => x.key === key);
+    if (!t) return;
+    setReplyTo({ user: t.user, reply: t.reply });
+    inputRef.current?.focus();
+  }
+
+  /** An earlier message back in the box (after anything typed), with its files. */
+  function reuseTurn(key: number) {
+    const t = turns.find((x) => x.key === key);
+    if (!t) return;
+    setInput((i) => (i.trim() ? `${i.trimEnd()}\n\n${t.user}` : t.user));
+    if (t.files.length) setDocs((d) => addDocs(d, t.files.map((path) => ({ path, name: baseName(path) }))).docs);
+    inputRef.current?.focus();
   }
 
   // A file she wrote: show it under the answer being written.
@@ -163,11 +189,13 @@ export function ChatPanel(props: Props) {
       const waiting = live.current.turns.flatMap((t) => (t.status === "queued" ? [queuedFiles.current.get(t.key)] : []));
       const waitingPics = waiting.flatMap((w) => w?.pics ?? []);
       const waitingDocs = waiting.flatMap((w) => w?.docs ?? []);
+      const waitingQuote = waiting.find((w) => w?.quote)?.quote ?? null;
       queuedFiles.current.clear();
       setTurns(r.turns);
       setInput(r.input);
       if (waitingPics.length) setPics((p) => [...p, ...waitingPics].slice(0, MAX_PICS));
       if (waitingDocs.length) setDocs((d) => addDocs(d, waitingDocs).docs);
+      if (waitingQuote) setReplyTo((q) => q ?? waitingQuote);
     });
     return () => {
       off.then((f) => f());
@@ -183,16 +211,17 @@ export function ChatPanel(props: Props) {
   }, [busy, turns]);
 
   /** Add a message to the chat; it is sent as soon as she is free. */
-  function enqueue(text: string, images: Attached[] = [], files: AttachedDoc[] = []) {
+  function enqueue(text: string, images: Attached[] = [], files: AttachedDoc[] = [], quote: Quote | null = null) {
     const key = ++keyRef.current;
-    if (images.length || files.length) queuedFiles.current.set(key, { pics: images, docs: files });
-    setTurns((t) => [...t, newTurn(key, text, images.length, files.map((f) => f.name))]);
+    if (images.length || files.length || quote) queuedFiles.current.set(key, { pics: images, docs: files, quote });
+    const paths = files.map((f) => f.path);
+    setTurns((t) => [...t, newTurn(key, text, images.length, paths, quote ? quoteLine(quote.user) : "")]);
   }
 
   async function answer(turn: Turn) {
     if (busyRef.current) return;
     busyRef.current = true;
-    const { pics: images, docs: files } = queuedFiles.current.get(turn.key) ?? { pics: [], docs: [] };
+    const { pics: images, docs: files, quote } = queuedFiles.current.get(turn.key) ?? { pics: [], docs: [], quote: null };
     queuedFiles.current.delete(turn.key);
     onSendStart();
     setNotice(null);
@@ -216,6 +245,7 @@ export function ChatPanel(props: Props) {
         localTimeString(),
         images.map(({ media_type, base64 }) => ({ media_type, base64 })),
         files.map((f) => f.path),
+        quote,
       );
       const text = [reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…";
       const { steps: done, works, secs } = reply.extra;
@@ -231,6 +261,7 @@ export function ChatPanel(props: Props) {
       setInput((i) => i || turn.user);
       if (images.length) setPics((p) => (p.length ? p : images));
       if (files.length) setDocs((d) => (d.length ? d : files));
+      if (quote) setReplyTo((q) => q ?? quote);
       if (needsSettings(err)) window.setTimeout(onOpenSettings, 1800);
     } finally {
       unlisten();
@@ -311,7 +342,8 @@ export function ChatPanel(props: Props) {
     }
     setInput("");
     attach.clear();
-    enqueue(text, images, files);
+    setReplyTo(null);
+    enqueue(text, images, files, replyTo);
   }
 
   const listening =
@@ -331,7 +363,15 @@ export function ChatPanel(props: Props) {
         />
       )}
       {showSent && (
-        <SentList turns={turns} openKey={openKey} onPick={setOpenKey} onUnqueue={unqueue} onClose={() => setShowSent(false)} />
+        <SentList
+          turns={turns}
+          openKey={openKey}
+          onPick={setOpenKey}
+          onUnqueue={unqueue}
+          onReply={replyToTurn}
+          onReuse={reuseTurn}
+          onClose={() => setShowSent(false)}
+        />
       )}
       <ReplyBubble
         turn={turns.find((t) => t.key === openKey)}
@@ -340,6 +380,7 @@ export function ChatPanel(props: Props) {
         elapsed={elapsed}
         streaming={streaming}
         onError={setNotice}
+        onReply={replyToTurn}
       />
       {bubble && <div className={`bubble note ${listening ? "listening" : ""}`}>{bubble}</div>}
       {overBudget && !busy && (
@@ -356,32 +397,15 @@ export function ChatPanel(props: Props) {
           <span className="mode-dot high" aria-hidden /> ສະຫຼັບເປັນໂມດລະດັບສູງ ແລ້ວເຮັດຕໍ່
         </button>
       )}
-      {pics.length > 0 && (
-        <ul className="chat-pics" aria-label="ຮູບທີ່ຈະສົ່ງ">
-          {pics.map((p) => (
-            <li key={p.id}>
-              <img src={p.url} alt="" />
-              <button type="button" onClick={() => setPics((all) => all.filter((x) => x.id !== p.id))} aria-label="ເອົາຮູບອອກ">
-                <Glyph name="close" size={12} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {docs.length > 0 && (
-        <ul className="chat-docs" aria-label="ໄຟລ໌ທີ່ຈະສົ່ງ">
-          {docs.map((d) => (
-            <li key={d.path} title={d.path}>
-              <span className="chat-doc-badge">{docBadge(d.name)}</span>
-              <span className="chat-doc-name">{d.name}</span>
-              <button type="button" onClick={() => setDocs((all) => all.filter((x) => x.path !== d.path))} aria-label={`ເອົາ ${d.name} ອອກ`}>
-                <Glyph name="close" size={12} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {attach.dragging && <div className="chat-drop">ປ່ອຍໄຟລ໌ ຫຼື ຮູບໃສ່ນີ້ ເພື່ອສົ່ງໃຫ້ Viwe</div>}
+      <Outgoing
+        replyTo={replyTo}
+        onUnreply={() => setReplyTo(null)}
+        pics={pics}
+        onRemovePic={(id) => setPics((all) => all.filter((x) => x.id !== id))}
+        docs={docs}
+        onRemoveDoc={(path) => setDocs((all) => all.filter((x) => x.path !== path))}
+        dragging={attach.dragging}
+      />
       <form className="chat-row" onSubmit={submit}>
         <textarea
           ref={inputRef}

@@ -103,6 +103,7 @@ pub async fn chat_send(
     local_time: String,
     images: Option<Vec<super::ImageData>>,
     files: Option<Vec<String>>,
+    reply_to: Option<super::reply_to::Quote>,
     month_start: Option<i64>,
 ) -> Result<ReplyDto, BrainError> {
     let images = images.unwrap_or_default();
@@ -133,7 +134,8 @@ pub async fn chat_send(
         let settings = settings.ok_or(BrainError::NotConfigured)?;
         let apps = if settings.share_apps { crate::ledges::open_app_names() } else { Vec::new() };
         let mut messages = mem.recent_n(chat, mode::history_len(tier)).map_err(|e| BrainError::Other(e.to_string()))?;
-        let mut turn = Msg::new(Role::User, prompt::user_turn(&text, &local_time, &apps) + &attached);
+        let quoted = reply_to.as_ref().map(super::reply_to::block).unwrap_or_default() + &text;
+        let mut turn = Msg::new(Role::User, prompt::user_turn(&quoted, &local_time, &apps) + &attached);
         turn.images = images.clone();
         messages.push(turn);
         let req = ChatRequest {
@@ -353,7 +355,7 @@ pub async fn chat_send(
         let mem = state.mem();
         let save = || -> rusqlite::Result<(i64, super::chats::TurnExtra)> {
             // History keeps text only: the paths of attached files, and that pictures were shown.
-            let mut said = text.clone() + &super::attach::history_note(&files);
+            let mut said = text.clone() + &super::reply_to::history_note(reply_to.as_ref()) + &super::attach::history_note(&files);
             if !images.is_empty() {
                 said.push_str(&format!("\n\n(sent {} picture(s))", images.len()));
             }

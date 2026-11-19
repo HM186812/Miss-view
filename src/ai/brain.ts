@@ -267,12 +267,20 @@ export function formatTokens(n: number): string {
 }
 
 export const brain = {
-  send: (text: string, localTime: string, images: { media_type: string; base64: string }[] = [], files: string[] = []) =>
+  send: (
+    text: string,
+    localTime: string,
+    images: { media_type: string; base64: string }[] = [],
+    files: string[] = [],
+    /** An earlier message (and her answer) this one replies to. */
+    replyTo: { user: string; reply: string } | null = null,
+  ) =>
     invoke<Reply>("chat_send", {
       text,
       localTime,
       images: images.length ? images : null,
       files: files.length ? files : null,
+      replyTo,
       monthStart: periodStarts().monthStart,
     }),
   /** Pick pictures and documents to attach (paths; empty if cancelled). */

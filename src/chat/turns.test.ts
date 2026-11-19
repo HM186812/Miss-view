@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseName, chatWhen, newTurn, nextQueued, patchTurn, splitUserLine, takeQueued, turnsFrom, type Turn } from "./turns";
+import { baseName, chatWhen, newTurn, nextQueued, patchTurn, quoteLine, splitUserLine, takeQueued, turnsFrom, type Turn } from "./turns";
 
 const t = (key: number, status: Turn["status"]): Turn => ({ ...newTurn(key, `m${key}`), status });
 
@@ -46,14 +46,24 @@ describe("turnsFrom", () => {
     expect(t.files).toEqual([]);
   });
 
-  it("turns the saved file note into file names (with pictures after it)", () => {
+  it("reads the saved notes: what it replies to, the file paths, then pictures", () => {
     const [t] = turnsFrom([
-      { role: "user", text: "ສະຫຼຸບໃຫ້ແດ່\n\n(attached file(s): C:\\Docs\\ລາຄາ.xlsx; D:\\a b\\report.pdf)\n\n(sent 1 picture(s))" },
+      {
+        role: "user",
+        text: "ສະຫຼຸບໃຫ້ແດ່\n\n(replying to: «ລົດ Vios ຄວນປ່ຽນນ້ຳມັນເມື່ອໃດ?»)\n\n(attached file(s): C:\\Docs\\ລາຄາ.xlsx; D:\\a b\\report.pdf)\n\n(sent 1 picture(s))",
+      },
     ]);
     expect(t.user).toBe("ສະຫຼຸບໃຫ້ແດ່");
-    expect(t.files).toEqual(["ລາຄາ.xlsx", "report.pdf"]);
+    expect(t.quote).toBe("ລົດ Vios ຄວນປ່ຽນນ້ຳມັນເມື່ອໃດ?");
+    expect(t.files).toEqual(["C:\\Docs\\ລາຄາ.xlsx", "D:\\a b\\report.pdf"]);
     expect(t.pics).toBe(1);
-    expect(splitUserLine("(attached file(s) is just words")).toEqual({ user: "(attached file(s) is just words", pics: 0, files: [] });
+    expect(splitUserLine("(attached file(s) is just words")).toEqual({ user: "(attached file(s) is just words", pics: 0, files: [], quote: "" });
+    expect(splitUserLine("ok\n\n(replying to: «hi»)")).toEqual({ user: "ok", pics: 0, files: [], quote: "hi" });
+  });
+
+  it("makes the same one-line quote as the backend", () => {
+    expect(quoteLine("first line\nsecond   line")).toBe("first line second line");
+    expect(quoteLine("ກ".repeat(100))).toBe("ກ".repeat(80) + "…");
   });
 });
 
