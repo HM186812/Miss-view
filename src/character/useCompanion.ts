@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   currentMonitor,
   cursorPosition,
@@ -172,6 +173,8 @@ export function useCompanion(speed = 1, size = 1, music = false) {
     const win = getCurrentWindow();
     let raf = 0;
     let alive = true;
+    // The window starts hidden; if setup fails, show it anyway so she never goes missing.
+    const showAnyway = window.setTimeout(() => void win.show().catch(() => {}), 3000);
 
     (async () => {
       const [monitor, size, pos] = await Promise.all([
@@ -194,6 +197,12 @@ export function useCompanion(speed = 1, size = 1, music = false) {
         k.y = pos.y;
         enter("fall");
       }
+      // The window starts hidden (tauri.conf.json): put it in her spot first,
+      // then show it, so she doesn't flash up mid-screen and jump.
+      k.lastSent = { x: k.x, y: k.y };
+      await win.setPosition(new PhysicalPosition(k.x, k.y)).catch(() => {});
+      await win.show().catch(() => {});
+      window.clearTimeout(showAnyway);
       if (k.wide) setWide(true); // the chat opened before she was set up
 
       let last = performance.now();
@@ -399,6 +408,7 @@ export function useCompanion(speed = 1, size = 1, music = false) {
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
+      window.clearTimeout(showAnyway);
     };
   }, [enter]);
 
@@ -532,11 +542,11 @@ export function useCompanion(speed = 1, size = 1, music = false) {
     k.winW = to.w;
     k.winH = to.h;
     k.lastSent = { x: p.x, y: p.y };
-    const win = getCurrentWindow();
-    // Growing: move first so the bigger window never pokes below the taskbar.
-    const move = () => win.setPosition(new PhysicalPosition(p.x, p.y));
-    const size = () => win.setSize(new PhysicalSize(to.w, to.h));
-    void (wide ? move().then(size) : size().then(move)).catch(() => {});
+    // One step: moving and resizing separately showed her jumping for a frame.
+    void invoke("set_window_bounds", { x: p.x, y: p.y, w: to.w, h: to.h }).catch(() => {
+      const win = getCurrentWindow();
+      void win.setPosition(new PhysicalPosition(p.x, p.y)).then(() => win.setSize(new PhysicalSize(to.w, to.h)));
+    });
   }, []);
 
   return {

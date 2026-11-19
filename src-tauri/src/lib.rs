@@ -102,6 +102,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             ledges::list_windows,
             ledges::window_rect,
+            ledges::set_window_bounds,
             perches::list_perches,
             media::media_get,
             media::media_control,

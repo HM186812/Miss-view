@@ -33,6 +33,25 @@ pub fn window_rect(id: i64) -> Option<WinRect> {
     imp::window_rect(id)
 }
 
+/// Move and resize her window in one step (physical px). Two separate calls
+/// showed her jumping for a frame when the chat opened or closed.
+#[tauri::command]
+pub fn set_window_bounds(window: tauri::WebviewWindow, x: i32, y: i32, w: i32, h: i32) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER};
+        let raw = window.hwnd().map_err(|e| e.to_string())?;
+        let hwnd = HWND(raw.0 as *mut core::ffi::c_void);
+        unsafe { SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE) }.map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        window.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+        window.set_size(tauri::PhysicalSize::new(w.max(1) as u32, h.max(1) as u32)).map_err(|e| e.to_string())
+    }
+}
+
 /// Names of the apps with visible windows (e.g. "Code", "chrome"), topmost first,
 /// at most 8. Executable names only, never window titles, which can be private.
 pub fn open_app_names() -> Vec<String> {
