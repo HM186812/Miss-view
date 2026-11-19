@@ -31,6 +31,7 @@ All on your computer:
 | Her personality | `%APPDATA%\com.missviwe.app\personality.md` |
 | Settings, tool permissions, news feeds | `%APPDATA%\com.missviwe.app\settings.json` |
 | Tool log | `%APPDATA%\com.missviwe.app\tool-log.jsonl` |
+| Reply timings (sizes and milliseconds only, no message text) | `%APPDATA%\com.missviwe.app\timing.jsonl` |
 | Installed skills, speech models | `%APPDATA%\com.missviwe.app\skills\`, `models\` |
 | Notes / knowledge base | `Documents\Miss Viwe\` |
 | API keys | Windows Credential Manager |
