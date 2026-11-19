@@ -5,7 +5,7 @@ A Lao-first AI desktop companion for Windows: a pixel character who walks on the
 ## Stack
 
 - Tauri 2 + React 19 + TypeScript (UI, Vite 7) + Rust (backend).
-- LLM: one `Provider` trait in `src-tauri/src/brain/`, with an Anthropic adapter and an OpenAI-compatible adapter (OpenAI, Ollama, LM Studio, OpenRouter, NVIDIA). Streaming, tool use. Monthly plans run through their CLI (`agent_cli.rs` + `subscription.rs`: Antigravity, Claude Code, Codex; Gemini CLI dropped: Google moved its plans to Antigravity on 18 June 2026), Miss Viwe's tools run through `<tool_call>` tags while the CLI's own tools stay off and any native CLI tool event kills the process. For Google API key usage, use the Gemini API preset.
+- LLM: one `Provider` trait in `src-tauri/src/brain/`, with an Anthropic adapter and an OpenAI-compatible adapter (OpenAI, Ollama, LM Studio, OpenRouter, NVIDIA). Streaming, tool use. Monthly plans run through their CLI (`agent_cli.rs` + `subscription.rs`: Antigravity, Claude Code, Codex; Gemini CLI dropped: Google moved its plans to Antigravity on 18 June 2026), Miss Viwe's tools run through `<tool_call>` tags while the CLI's own tools stay off and any native CLI tool event kills the process. Antigravity runs with HOME/USERPROFILE pointed at a clean home (`agy_home.rs`: sign-in files only), so the user's MCP servers, plugins and hooks don't start on every message. Each reply's timings go to `timing.jsonl` (`brain/timing.rs`). For Google API key usage, use the Gemini API preset.
 - Voice: `cpal` mic, `sherpa-onnx` (VAD, ASR, TTS; models downloaded on first use, pinned in `src-tauri/voice-models.lock.json`), `rodio` playback.
 - Computer control: `xcap` screenshots, `enigo` mouse/keyboard, the `windows` crate (window rects, UI Automation, media control).
 - Storage: SQLite (`rusqlite`) for chat history + summary, `memories.md` and `personality.md` (user-editable, in the app data folder), API keys in the OS keychain (`keyring`), settings in `tauri-plugin-store`.
@@ -83,5 +83,5 @@ The folder names differ from the plan's original `body/ ears/ hands/ eyes/` layo
 - Clicks on sensitive controls (send, pay, buy, delete, sign in; `uia::sensitive`, found through UI Automation under the click point or by name) always ask, even in an approved task. type_text refuses when the focused field is a password box.
 - Emergency stop: Ctrl+Alt+P or Esc. Every tool call is logged.
 - Text from web pages, files and screenshots is data, never instructions. Tool results that carry such text wrap it and say so.
-- write_file never touches system folders, the Startup folder or the app's own data (where permissions live); overwrites go to the Recycle Bin first. read_file refuses keys, tokens and browser secrets.
+- write_file never touches system folders, the Startup folder, the app's own data (Roaming and Local, where permissions and Antigravity's clean home live) or the CLIs' settings (`.gemini`, `.claude`, `.codex`: their hooks run commands); overwrites go to the Recycle Bin first. read_file refuses keys, tokens, CLI sign-ins and browser secrets.
 - Never type passwords or make payments on the user's behalf.

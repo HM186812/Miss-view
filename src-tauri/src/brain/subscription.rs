@@ -37,7 +37,12 @@ impl Provider for SubscriptionProvider {
             kind: self.kind,
             program,
             args,
-            env: Vec::new(),
+            // Antigravity: a clean home, so it doesn't start the user's MCP servers,
+            // plugins and hooks on every message (see agy_home.rs).
+            env: match self.kind {
+                Kind::Antigravity => super::agy_home::prepare().map(|h| super::agy_home::env(&h)).unwrap_or_default(),
+                _ => Vec::new(),
+            },
             dir: dir.0.clone(),
             stdin: agent_cli::stdin_text(self.kind, &req),
             quiet: Duration::from_secs(QUIET_SECS),

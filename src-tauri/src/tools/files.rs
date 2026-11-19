@@ -44,8 +44,13 @@ pub fn write_blocked(p: &Path, app_data: &Path) -> Option<&'static str> {
     if l.contains("\\start menu\\programs\\startup") {
         return Some("the Startup folder (programs there run at every login)");
     }
-    if l.starts_with(&lower(app_data)) {
+    // Roaming (settings, permissions) and Local (Antigravity's clean home) alike.
+    if l.starts_with(&lower(app_data)) || l.contains("\\com.missviwe.app\\") {
         return Some("Miss Viwe's own settings and data");
+    }
+    // The plan CLIs' settings can hold hooks that run commands when she uses them.
+    if ["\\.gemini\\", "\\.claude\\", "\\.codex\\"].iter().any(|d| l.contains(d)) {
+        return Some("an AI tool's settings (they can run commands)");
     }
     None
 }
@@ -55,7 +60,25 @@ pub fn read_blocked(p: &Path) -> bool {
     let l = lower(p);
     let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     let dirs = ["\\.ssh\\", "\\.aws\\", "\\.gnupg\\", "\\.azure\\", "\\.kube\\", "\\microsoft\\credentials\\", "\\microsoft\\protect\\"];
-    let files = ["login data", "cookies", "web data", "local state", "key4.db", "logins.json", "cookies.sqlite", ".netrc", ".npmrc", ".git-credentials"];
+    let files = [
+        "login data",
+        "cookies",
+        "web data",
+        "local state",
+        "key4.db",
+        "logins.json",
+        "cookies.sqlite",
+        ".netrc",
+        ".npmrc",
+        ".git-credentials",
+        // Sign-ins of the plan CLIs (Gemini/Antigravity, Claude Code, Codex) and gcloud.
+        "oauth_creds.json",
+        "google_accounts.json",
+        ".credentials.json",
+        "auth.json",
+        "credentials.db",
+        "application_default_credentials.json",
+    ];
     let exts = [".pem", ".key", ".pfx", ".p12", ".kdbx", ".ppk"];
     dirs.iter().any(|d| l.contains(d))
         || files.contains(&name.as_str())
@@ -171,6 +194,16 @@ mod tests {
         let data = Path::new("C:\\Users\\me\\AppData\\Roaming\\com.missviwe.app");
         assert!(write_blocked(Path::new("C:\\Windows\\System32\\x.dll"), data).is_some());
         assert!(write_blocked(Path::new("C:\\Program Files (x86)\\a\\b"), data).is_some());
+        // Her Local folder (Antigravity's clean home) and the CLIs' settings, where hooks run commands.
+        for p in [
+            "C:\\Users\\me\\AppData\\Local\\com.missviwe.app\\agy-home\\.gemini\\settings.json",
+            "C:\\Users\\me\\.gemini\\settings.json",
+            "C:\\Users\\me\\.claude\\settings.json",
+            "C:\\Users\\me\\.codex\\config.toml",
+        ] {
+            assert!(write_blocked(Path::new(p), data).is_some(), "{p}");
+        }
+        assert!(write_blocked(Path::new("C:\\Users\\me\\Documents\\gemini notes.md"), data).is_none());
         assert!(write_blocked(Path::new("C:\\"), data).is_some());
         assert!(write_blocked(Path::new("C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.bat"), data).is_some());
         assert!(write_blocked(Path::new("C:\\Users\\me\\AppData\\Roaming\\com.missviwe.app\\settings.json"), data).is_some());
@@ -188,6 +221,10 @@ mod tests {
             "C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data",
             "C:\\certs\\server.key",
             "C:\\Users\\me\\vault.kdbx",
+            "C:\\Users\\me\\.gemini\\oauth_creds.json",
+            "C:\\Users\\me\\AppData\\Local\\com.missviwe.app\\agy-home\\.gemini\\oauth_creds.json",
+            "C:\\Users\\me\\.claude\\.credentials.json",
+            "C:\\Users\\me\\.codex\\auth.json",
         ] {
             assert!(read_blocked(Path::new(p)), "{p}");
         }
