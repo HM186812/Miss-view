@@ -20,6 +20,8 @@ export interface VoiceSettings {
   lao_voice: string;
   gemini_voice: string;
   gemini_tts_model: string;
+  /** Who turns speech into text: "gemini" (cloud) or "" (local model only). */
+  lao_asr: string;
 }
 
 /** Gemini prebuilt voices offered for Lao (the API has more). */
@@ -69,7 +71,7 @@ export interface DownloadProgress {
 }
 
 export interface VoiceErrorPayload {
-  kind: "asr_missing" | "mic" | "asr" | "tts" | "heard_nothing" | "lao_voice";
+  kind: "asr_missing" | "mic" | "asr" | "tts" | "heard_nothing" | "lao_voice" | "lao_asr";
   detail: string;
 }
 
@@ -105,6 +107,28 @@ export function voiceErrorText(e: VoiceErrorPayload): string {
       return `ເວົ້າອອກສຽງບໍ່ໄດ້: ${e.detail}`;
     case "lao_voice":
       return laoVoiceText(e.detail);
+    case "lao_asr":
+      return laoHearingText(e.detail);
+  }
+}
+
+/** Why Gemini couldn't hear the Lao speech. The local model hears for ~1 minute, then Gemini again. */
+function laoHearingText(kind: string): string {
+  const then = "ເທື່ອນີ້ໃຊ້ໂມເດວໃນເຄື່ອງແທນ (ຟັງລາວບໍ່ຄ່ອຍໄດ້)";
+  switch (kind) {
+    case "offline":
+      return `ຟັງສຽງລາວບໍ່ໄດ້: ບໍ່ມີເນັດ ຫຼື Gemini ຕອບຊ້າໂພດ 📡 ${then}`;
+    case "bad_key":
+      return `key Gemini ໃຊ້ຟັງສຽງບໍ່ໄດ້ 🔑 ກວດໃນ ຕັ້ງຄ່າ → ສະໝອງ. ${then}`;
+    case "quota":
+      return `Gemini ໝົດ quota ແລ້ວ 😣 ${then}`;
+    case "rate_limited":
+    case "busy":
+      return `Gemini ຫຍຸ້ງຢູ່ ⏳ ${then}`;
+    case "region_blocked":
+      return `Gemini ບໍ່ເປີດໃຫ້ໃຊ້ໃນປະເທດນີ້ 🌏 ${then}`;
+    default:
+      return `ຟັງສຽງລາວດ້ວຍ Gemini ບໍ່ໄດ້. ${then}`;
   }
 }
 

@@ -50,7 +50,7 @@ pub async fn start(app: AppHandle) -> Result<(), String> {
     let (root, http, mic, asr_ok) = {
         let v = app.state::<VoiceState>();
         let s = v.settings();
-        let asr_ok = models::find(&s.asr_model).is_some_and(|e| models::is_installed(&v.root, e));
+        let asr_ok = v.can_hear();
         (v.root.clone(), v.http.clone(), s.mic.clone(), asr_ok)
     };
     if !asr_ok {
@@ -135,7 +135,7 @@ fn run(app: AppHandle, gen: u64, model: String) {
             if (audio.len() as f32) < super::mic::RATE as f32 * MIN_UTTERANCE_S {
                 continue;
             }
-            match v.asr().map(|a| a.transcribe(&audio)) {
+            match v.transcribe(&app, &audio) {
                 Ok(text) if !text.trim().is_empty() => {
                     let _ = app.emit("voice-transcript", text);
                     last_state = "busy";

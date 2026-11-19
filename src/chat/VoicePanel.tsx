@@ -111,7 +111,27 @@ export function VoicePanel({ onClose }: Props) {
             spellCheck={false}
           />
         </Row>
-        <Row wide label="ແປງສຽງເປັນຂໍ້ຄວາມ" hint="ໂມເດວໃນເຄື່ອງ, ບໍ່ຕ້ອງໃຊ້ເນັດ.">
+        <Row
+          wide
+          label="ຟັງສຽງລາວດ້ວຍ"
+          hint={
+            s.lao_asr === "gemini"
+              ? "ສຽງທີ່ເຈົ້າເວົ້າຖືກສົ່ງໄປ Google ເພື່ອແປງເປັນຂໍ້ຄວາມ (free tier ອາດໃຊ້ຂໍ້ມູນເພື່ອປັບປຸງບໍລິການ). ບໍ່ມີເນັດ ຫຼື Gemini ຫຍຸ້ງ: ໃຊ້ໂມເດວໃນເຄື່ອງແທນ."
+              : "ໂມເດວໃນເຄື່ອງຂຽນພາສາລາວອອກມາເປັນອັກສອນໄທ ຫຼື ລາແຕັງ: ຟັງພາສາລາວໄດ້ບໍ່ດີ."
+          }
+        >
+          <select value={s.lao_asr} onChange={(e) => setS({ ...s, lao_asr: e.target.value })}>
+            <option value="gemini">Gemini (cloud, ເຂົ້າໃຈລາວ)</option>
+            <option value="">ໂມເດວໃນເຄື່ອງເທົ່ານັ້ນ</option>
+          </select>
+        </Row>
+        {s.lao_asr === "gemini" && !view.has_gemini_key && (
+          <p className="n-sub warn">
+            <Icon name="warn" size={14} />
+            ຍັງບໍ່ມີ key Gemini: ໃສ່ໃນໜ້າ ສະໝອງ (ເລືອກ Google Gemini). ກ່ອນນັ້ນໃຊ້ໂມເດວໃນເຄື່ອງ.
+          </p>
+        )}
+        <Row wide label="ໂມເດວໃນເຄື່ອງ" hint="ບໍ່ຕ້ອງໃຊ້ເນັດ. ໃຊ້ເມື່ອປິດ Gemini ຫຼື Gemini ໃຊ້ບໍ່ໄດ້.">
           <select value={s.asr_model} onChange={(e) => setS({ ...s, asr_model: e.target.value })}>
             {view.asr.map((m) => (
               <option key={m.id} value={m.id}>

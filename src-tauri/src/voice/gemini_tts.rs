@@ -184,7 +184,7 @@ pub fn pcm16(bytes: &[u8]) -> Vec<f32> {
 }
 
 /// Short name of a failure for the UI (matches the BrainError serde kinds).
-fn kind(e: &BrainError) -> &'static str {
+pub(crate) fn kind(e: &BrainError) -> &'static str {
     match e {
         BrainError::Offline | BrainError::Timeout(_) => "offline",
         BrainError::BadKey | BrainError::MissingKey => "bad_key",

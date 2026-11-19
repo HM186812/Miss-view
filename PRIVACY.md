@@ -11,12 +11,13 @@ Miss Viwe has no account, no server of its own, no analytics and no telemetry. I
 | Nothing (local AI) | If you pick **Ollama** or **LM Studio** | Everything stays on your computer. |
 | **ElevenLabs** | Only if you turn on ElevenLabs voices | The text she speaks. |
 | **Google Gemini (speech)** | When she speaks a Lao sentence and "Lao voice: Gemini" is on (the default, once a Gemini key is saved) | The Lao sentence she is about to say, sent with your Gemini key to Gemini TTS. On Google's free tier, Google may use it to improve its products. Turn it off in Settings → Voice → Lao voice; Lao then stays as text. |
+| **Google Gemini (hearing)** | Each time you speak (talk key or call) while "Hear Lao with: Gemini" is on (the default, once a Gemini key is saved) | The recording of what you just said, sent with your Gemini key to Gemini to be written down as text. On Google's free tier, Google may use it to improve its products. Turn it off in Settings → Voice → Hear Lao with; the on-device model then hears everything (it handles Lao poorly). |
 | **GitHub** (sherpa-onnx releases) | The first time a voice feature is used | A download request for the speech models. Nothing about you. Each file is checked against a pinned SHA-256. |
 | **News sites** (your feeds in Settings → ຂ່າວ) | When you ask for the news | A normal request for the feed. |
 | **OpenRouter** | Settings → Usage, with OpenRouter selected | Your key, to read your remaining credit. |
 | **Websites you ask her to open** | When you ask | They open in your own browser, as if you had clicked a link. |
 
-Speech recognition runs **on your computer**: your microphone audio is not sent anywhere. The microphone is only used while you hold the talk key or are in a call.
+Speech recognition runs **on your computer** unless "Hear Lao with: Gemini" is on (see the table): then each recording goes to Gemini, and the on-device model is used only when Gemini fails. The microphone is only used while you hold the talk key or are in a call.
 
 Each AI provider handles what it receives under its own privacy policy. Pick a local model if nothing should leave your computer.
 

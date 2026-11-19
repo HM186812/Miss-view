@@ -11,7 +11,9 @@
 pub mod call;
 pub mod commands;
 pub mod engines;
+pub mod gemini_asr;
 pub mod gemini_tts;
+mod hearing;
 pub mod mic;
 pub mod models;
 pub mod sentences;
@@ -58,6 +60,9 @@ pub struct VoiceSettings {
     /// Gemini prebuilt voice name, e.g. "Leda".
     pub gemini_voice: String,
     pub gemini_tts_model: String,
+    /// Who turns speech into text: "gemini" (cloud, Gemini key; the local model
+    /// writes Lao in other scripts) or "" (the local model only).
+    pub lao_asr: String,
 }
 
 impl Default for VoiceSettings {
@@ -76,6 +81,7 @@ impl Default for VoiceSettings {
             lao_voice: "gemini".into(),
             gemini_voice: gemini_tts::DEFAULT_VOICE.into(),
             gemini_tts_model: gemini_tts::DEFAULT_MODEL.into(),
+            lao_asr: "gemini".into(),
         }
     }
 }
@@ -270,8 +276,7 @@ fn ptt_down(app: &AppHandle) {
     }
     v.speaker.stop(); // barge-in
     let s = v.settings();
-    let installed = models::find(&s.asr_model).is_some_and(|e| models::is_installed(&v.root, e));
-    if !installed {
+    if !v.can_hear() {
         v.listening.store(false, Ordering::SeqCst);
         emit_error(app, "asr_missing", s.asr_model);
         return;
@@ -285,7 +290,7 @@ fn ptt_down(app: &AppHandle) {
     // Warm the recognizer up while the user talks.
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _ = app2.state::<VoiceState>().asr();
+        app2.state::<VoiceState>().warm_up();
     });
 }
 
@@ -303,7 +308,7 @@ fn ptt_up(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let v = app.state::<VoiceState>();
-        let result = v.asr().map(|asr| asr.transcribe(&samples));
+        let result = v.transcribe(&app, &samples);
         let _ = app.emit("voice-state", "idle");
         match result {
             Ok(text) if !text.is_empty() => {

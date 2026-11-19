@@ -16,7 +16,7 @@ pub(crate) fn fake_server(status: &str, content_type: &str, body: &str) -> (Stri
 
 /// Serve these responses in order, one per connection. The captured request
 /// is the last one received.
-fn fake_server_seq(responses: &[(&str, &str, &str)]) -> (String, Arc<Mutex<String>>) {
+pub(crate) fn fake_server_seq(responses: &[(&str, &str, &str)]) -> (String, Arc<Mutex<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let responses: Vec<String> = responses
