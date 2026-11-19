@@ -14,6 +14,21 @@
   box-sizing: border-box;
   padding: 0 8px 10px;
 }
+/* Each side keeps its column even when empty, so she stays centred.
+   The right side stacks the Allow/Deny card above the works pane. */
+.pane-slot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.pane-slot-left {
+  align-items: flex-end;
+}
+.pane-slot-right {
+  align-items: flex-start;
+}
 
 .pane {
   --c-bg: #0e0e0d;
@@ -42,12 +57,6 @@
   line-height: 1.5;
   animation: chat-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-.pane-left {
-  justify-self: end;
-}
-.pane-right {
-  justify-self: start;
-}
 .pane header {
   display: flex;
   align-items: center;
@@ -57,23 +66,41 @@
   color: var(--c-graphite);
   letter-spacing: 0.02em;
 }
+.pane-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.pane-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -3px -5px -3px 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--c-graphite);
+  cursor: pointer;
+}
+.pane-close:hover {
+  background: var(--c-raise);
+  color: var(--c-text);
+}
+.pane-close:focus-visible {
+  outline: 2px solid var(--c-text);
+  outline-offset: -2px;
+}
 .pane-count {
   padding: 0 6px;
   border-radius: 999px;
   background: var(--c-raise);
   color: var(--c-silver);
   font-weight: 500;
-}
-.pane-empty {
-  margin: 0;
-  color: var(--c-graphite);
-}
-.pane-now {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--c-text);
 }
 
 .pane-list {

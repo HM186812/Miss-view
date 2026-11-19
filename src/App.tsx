@@ -254,7 +254,7 @@ function App() {
 
   return (
     <main className="stage">
-      {activity.asks[0] && <ApprovalCard key={activity.asks[0].id} ask={activity.asks[0]} />}
+      {activity.asks[0] && panel !== "chat" && <ApprovalCard key={activity.asks[0].id} ask={activity.asks[0]} />}
       {activity.controlling && <ControlBar />}
       {!activity.asks[0] && <UpdateCard />}
       {call !== "off" && <CallBar state={call} />}
@@ -282,7 +282,11 @@ function App() {
         />
       )}
       <div className={panel === "chat" ? "ground open" : "ground"}>
-        {panel === "chat" && <ActivityPane steps={activity.steps} busy={chatBusy} />}
+        {panel === "chat" && (
+          <div className="pane-slot pane-slot-left">
+            <ActivityPane steps={activity.steps} busy={chatBusy} />
+          </div>
+        )}
       <Character
         state={state}
         facing={facing}
@@ -301,7 +305,12 @@ function App() {
         inCall={inCall}
         onCall={toggleCall}
       />
-        {panel === "chat" && <WorksPane />}
+        {panel === "chat" && (
+          <div className="pane-slot pane-slot-right">
+            {activity.asks[0] && <ApprovalCard key={activity.asks[0].id} ask={activity.asks[0]} docked />}
+            <WorksPane />
+          </div>
+        )}
       </div>
       {menuAt && <ContextMenu at={menuAt} quiet={quiet} inCall={inCall} onAction={onMenuAction} onClose={() => setMenuAt(null)} />}
     </main>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { findUpdate, installUpdate } from "./update";
-import "../chat/chat.css";
+import "../tools/approval.css";
 
 /** Checks once, a little after start; asks before installing anything. */
 export function UpdateCard() {
@@ -37,10 +37,10 @@ export function UpdateCard() {
       {busy && <div className="approval-what">ກຳລັງດາວໂຫຼດ… {progress != null ? `${progress}%` : ""}</div>}
       {error && <div className="approval-warn">ອັບເດດບໍ່ສຳເລັດ: {error}</div>}
       <div className="approval-actions">
-        <button type="button" className="text-btn" onClick={() => setUpdate(null)} disabled={busy}>
+        <button type="button" className="deny" onClick={() => setUpdate(null)} disabled={busy}>
           ພາຍຫຼັງ
         </button>
-        <button type="button" className="primary" onClick={install} disabled={busy}>
+        <button type="button" className="allow" onClick={install} disabled={busy}>
           ອັບເດດ
         </button>
       </div>
