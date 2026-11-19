@@ -25,7 +25,13 @@ const GLYPHS = {
   send: <path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   ask: <path d="M9.5 9a2.5 2.5 0 1 1 3.6 2.3c-.7.3-1.1.9-1.1 1.7M12 17h.01" />,
-  shield: <path d="M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6.3l7-2.8z" />,
+  panes: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="2" />
+      <path d="M8.5 5v14M15.5 5v14" />
+    </>
+  ),
+  shield:<path d="M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6.3l7-2.8z" />,
   warn: <path d="M12 4l9 15.5H3L12 4zM12 10v4.5M12 17h.01" />,
   stop: <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />,
 };

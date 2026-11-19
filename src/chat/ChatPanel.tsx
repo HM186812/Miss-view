@@ -34,6 +34,9 @@ interface Props {
   onSendStart: () => void;
   /** She started / stopped answering. */
   onBusy: (busy: boolean) => void;
+  /** The side panes are kept open (the panes button is on). */
+  panesOpen: boolean;
+  onTogglePanes: () => void;
 }
 
 export function ChatPanel(props: Props) {
@@ -294,6 +297,16 @@ export function ChatPanel(props: Props) {
           title="ສົ່ງ (Enter)"
         >
           <Glyph name="send" />
+        </button>
+        <button
+          type="button"
+          className={`chat-btn ${props.panesOpen ? "pinned" : ""}`}
+          onClick={props.onTogglePanes}
+          aria-pressed={props.panesOpen}
+          aria-label="ແຖບ ການເຮັດວຽກ ແລະ ຜົນງານ"
+          title={props.panesOpen ? "ເຊື່ອງແຖບ ການເຮັດວຽກ ແລະ ຜົນງານ" : "ເປີດແຖບ ການເຮັດວຽກ ແລະ ຜົນງານ"}
+        >
+          <Glyph name="panes" />
         </button>
         <button type="button" className="chat-btn" onClick={onClose} aria-label="ປິດກ່ອງລົມ" title="ປິດ">
           <Glyph name="close" />

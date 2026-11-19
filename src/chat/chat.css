@@ -19,7 +19,8 @@
   max-width: calc(100% - 16px);
   min-height: 0;
   flex: 0 1 auto;
-  margin-bottom: 10px;
+  /* Room above her head for the thought bubble (cues.css .think, top: -30px). */
+  margin-bottom: 36px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -118,6 +119,12 @@
 .chat-btn.on {
   background: var(--c-text);
   color: var(--c-bg);
+}
+/* A toggle that is on (the panes button): quieter than the mic's white. */
+.chat-btn.pinned {
+  background: var(--c-raise);
+  color: var(--c-text);
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
 }
 /* Send: a white disc once there's something to send. */
 .chat-btn.send.ready {
