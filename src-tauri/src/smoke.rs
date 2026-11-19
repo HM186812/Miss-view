@@ -78,8 +78,8 @@ fn check_assets(app: &AppHandle) -> Result<String, String> {
 fn check_memory() -> Result<String, String> {
     let d = temp_dir("memory");
     let mem = crate::brain::memory::Memory::open(&d).map_err(|e| e.to_string())?;
-    mem.add(Role::User, "ສະບາຍດີ").map_err(|e| e.to_string())?;
-    let n = mem.recent().map_err(|e| e.to_string())?.len();
+    let chat = mem.add(0, Role::User, "ສະບາຍດີ").map_err(|e| e.to_string())?;
+    let n = mem.recent(chat).map_err(|e| e.to_string())?.len();
     crate::brain::memory::remember(&d.join("memories.md"), "smoke test fact")?;
     let _ = std::fs::remove_dir_all(&d);
     if n == 1 { Ok("SQLite + memories.md".into()) } else { Err(format!("expected 1 message, got {n}")) }

@@ -11,6 +11,17 @@ pub const READ_MAX_BYTES: u64 = 2 * 1024 * 1024;
 pub const WRITE_MAX: usize = 200_000;
 const LIST_MAX: usize = 200;
 
+/// A path the model gave without any folder ("report.md", "site\index.html")
+/// goes in the documents folder of the knowledge base. Full paths, ~ paths
+/// and drive-relative ones are left alone (None).
+pub fn in_docs(path: &str, docs: &Path) -> Option<PathBuf> {
+    let p = path.trim().trim_matches('"');
+    if p.is_empty() || p.starts_with('~') || p.starts_with('\\') || p.starts_with('/') || p.contains(':') {
+        return None;
+    }
+    Some(docs.join(p))
+}
+
 /// "~\Documents\a.txt" -> "<home>\Documents\a.txt"; must end up absolute, no "..".
 pub fn resolve(path: &str, home: &Path) -> Result<PathBuf, String> {
     let p = path.trim().trim_matches('"');
@@ -186,6 +197,17 @@ mod tests {
         assert_eq!(resolve("~/code/x.rs", home).unwrap(), home.join("code/x.rs"));
         assert_eq!(resolve("\"C:\\Temp\\b.txt\"", home).unwrap(), PathBuf::from("C:\\Temp\\b.txt"));
         assert!(resolve("notes.txt", home).is_err());
+        let docs = Path::new("C:\\Users\\me\\Documents\\Miss Viwe\\ເອກະສານ");
+        assert_eq!(in_docs("ລາຍງານ.md", docs), Some(docs.join("ລາຍງານ.md")));
+        assert_eq!(in_docs(" \"site\\index.html\" ", docs), Some(docs.join("site\\index.html")));
+        assert_eq!(in_docs("~\\Desktop\\a.txt", docs), None);
+        assert_eq!(in_docs("C:\\Temp\\b.txt", docs), None);
+        assert_eq!(in_docs("C:b.txt", docs), None, "drive-relative");
+        assert_eq!(in_docs("\\\\server\\share\\x", docs), None);
+        assert_eq!(in_docs("", docs), None);
+        // ".." still fails later, in resolve.
+        let up = in_docs("..\\..\\x.txt", docs).unwrap();
+        assert!(resolve(&up.to_string_lossy(), home).is_err());
         assert!(resolve("C:\\Users\\me\\..\\other\\x", home).is_err());
     }
 

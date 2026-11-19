@@ -6,7 +6,6 @@ import { Character } from "./character/Character";
 import { useCompanion } from "./character/useCompanion";
 import { EXIT_MS } from "./character/states";
 import { ChatPanel, type VoiceInput } from "./chat/ChatPanel";
-import { ActivityPane, NONE_CLOSED, WorksPane, type ClosedPanes } from "./chat/SidePanes";
 import { useClickThrough } from "./desktop/useClickThrough";
 import { useCallState, useVoice, voice, voiceErrorText } from "./voice/voice";
 import { CallBar } from "./voice/CallBar";
@@ -21,6 +20,7 @@ import { ContextMenu, type MenuAction } from "./character/ContextMenu";
 import { invoke } from "@tauri-apps/api/core";
 import { tools } from "./tools/tools";
 import "./App.css";
+import "./chat/ground.css";
 
 type Panel = "none" | "chat";
 
@@ -42,30 +42,6 @@ function App() {
   );
   const [panel, setPanel] = useState<Panel>("none");
   const quiet = look?.quiet ?? false;
-  /** She is answering a message (the activity pane counts the seconds). */
-  const [chatBusy, setChatBusy] = useState(false);
-  /** The chat's panes button: keep both side panes open, even when empty. */
-  const [panesOpen, setPanesOpen] = useState(() => {
-    try {
-      return localStorage.getItem("viwe.panesOpen") === "1";
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem("viwe.panesOpen", panesOpen ? "1" : "0");
-    } catch {
-      /* storage blocked: the button still works for this session */
-    }
-  }, [panesOpen]);
-  /** Panes closed with their ✕ (one at a time; new work reopens them). */
-  const [closedPanes, setClosedPanes] = useState<ClosedPanes>(NONE_CLOSED);
-  const togglePanes = () => {
-    // On with a pane closed: bring it back. Otherwise flip the button.
-    if (!panesOpen || (!closedPanes.activity && !closedPanes.works)) setPanesOpen((o) => !o);
-    setClosedPanes(NONE_CLOSED);
-  };
 
   // Chat open: a bigger window, room for long replies and the side panes.
   // Before paint: the page hides while the window resizes (grow.ts resizeHidden),
@@ -300,26 +276,14 @@ function App() {
           steps={activity.steps}
           onSendStart={() => {
             activity.clearSteps();
-            setClosedPanes((c) => ({ ...c, activity: false }));
             setThinking(true);
           }}
-          onBusy={setChatBusy}
-          panesOpen={panesOpen}
-          onTogglePanes={togglePanes}
         />
       )}
       <div className={panel === "chat" ? "ground open" : "ground"}>
-        {panel === "chat" && (
-          <div className="pane-slot pane-slot-left">
-            <ActivityPane
-              steps={activity.steps}
-              busy={chatBusy}
-              pinned={panesOpen}
-              closed={closedPanes.activity}
-              onClose={() => setClosedPanes((c) => ({ ...c, activity: true }))}
-            />
-          </div>
-        )}
+        {/* Steps and files now live in the reply bubble; the left column
+            stays so she keeps the middle. */}
+        {panel === "chat" && <div className="pane-slot pane-slot-left" />}
       <Character
         state={state}
         facing={facing}
@@ -341,12 +305,6 @@ function App() {
         {panel === "chat" && (
           <div className="pane-slot pane-slot-right">
             {activity.asks[0] && <ApprovalCard key={activity.asks[0].id} ask={activity.asks[0]} docked />}
-            <WorksPane
-              pinned={panesOpen}
-              closed={closedPanes.works}
-              onClose={() => setClosedPanes((c) => ({ ...c, works: true }))}
-              onNew={() => setClosedPanes((c) => ({ ...c, works: false }))}
-            />
           </div>
         )}
       </div>

@@ -61,11 +61,13 @@
   border-color: var(--c-text);
 }
 
-/* Input row */
+/* Input box: the text gets the full width and grows with what is typed
+   (up to ~8 lines, then scrolls); the buttons sit on a row under it. */
 .chat-row {
+  flex: none;
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  gap: 2px;
   padding: 4px;
   background: var(--c-bg);
   border: 1px solid var(--c-line);
@@ -75,24 +77,40 @@
 .chat-row:focus-within {
   border-color: var(--c-line-strong);
 }
-.chat-row input {
-  flex: 1;
-  min-width: 0;
-  height: 32px;
-  padding: 0 8px;
+.chat-row textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  field-sizing: content;
+  min-height: 34px;
+  max-height: 172px;
+  padding: 7px 8px;
   border: none;
   background: transparent;
   color: var(--c-text);
   font: inherit;
   font-size: 13px;
+  line-height: 1.55;
+  resize: none;
+  overflow-y: auto;
   outline: none;
   caret-color: var(--c-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.chat-row input::placeholder {
+.chat-row textarea::placeholder {
   color: var(--c-graphite);
 }
-.chat-row input:disabled {
+.chat-row textarea:disabled {
   opacity: 0.6;
+}
+.chat-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.chat-tools-gap {
+  flex: 1;
 }
 .chat-btn {
   display: inline-grid;
@@ -126,19 +144,27 @@
   color: var(--c-text);
   box-shadow: inset 0 0 0 1px var(--c-line-strong);
 }
+/* Stop, while she answers: outlined so it reads apart from send. */
+.chat-btn.stop {
+  color: var(--c-text);
+  box-shadow: inset 0 0 0 1px var(--c-line-strong);
+}
+.chat-btn.stop:hover {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
 /* Send: a white disc once there's something to send. */
 .chat-btn.send.ready {
   background: var(--c-text);
   color: var(--c-bg);
 }
 .chat-btn:focus-visible,
-.stop-btn:focus-visible,
 .approval button:focus-visible {
   outline: 2px solid var(--c-text);
   outline-offset: 2px;
 }
 
-/* Step marks and the stop button, used by the activity pane (panes.css). */
+/* Step marks (the reply bubble's steps, chat/log.css). */
 .step-mark {
   display: inline-grid;
   place-items: center;
@@ -159,34 +185,6 @@
     transform: rotate(360deg);
   }
 }
-.stop-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 28px;
-  padding: 4px;
-  border: 1px solid var(--c-line-strong);
-  border-radius: 8px;
-  background: var(--c-surface);
-  color: var(--c-text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.stop-btn:hover {
-  background: var(--c-text);
-  color: var(--c-bg);
-}
-.stop-btn kbd {
-  font: 500 10px ui-monospace, monospace;
-  color: var(--c-graphite);
-}
-.stop-btn:hover kbd {
-  color: var(--c-line-strong);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .chat {
     animation: none;

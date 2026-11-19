@@ -49,6 +49,11 @@ impl BrainState {
     pub(super) fn mem(&self) -> std::sync::MutexGuard<'_, Memory> {
         self.mem.lock().unwrap_or_else(|p| p.into_inner())
     }
+
+    /// A file saved as her work with a reply (the document window may open it).
+    pub fn is_saved_work(&self, path: &str) -> bool {
+        self.mem().is_saved_work(path)
+    }
 }
 
 /// Brain settings from the store (moved there from the old SQLite kv on first read).
@@ -82,6 +87,10 @@ pub struct ReplyDto {
     error: Option<BrainError>,
     /// In Normal mode she asked to switch to High mode (with her reason).
     suggest_high: Option<String>,
+    /// The chat this turn was saved in (a new chat gets its id here).
+    chat: i64,
+    /// Steps she took and files she made (also saved with the reply).
+    extra: super::chats::TurnExtra,
 }
 
 /// Send one message and stream the reply. `local_time` comes from the UI,
@@ -104,14 +113,16 @@ pub async fn chat_send(
     }
     let _guard = BusyGuard(&state.busy);
 
-    let (tier, settings, mut req, budget_notice) = {
+    let (tier, settings, mut req, budget_notice, chat) = {
         let mem = state.mem();
+        // The reply is saved here even if another chat is opened meanwhile.
+        let chat = mem.current_chat();
         // Past this month's High-mode limit this drops to Normal first.
         let budget_notice = mode::enforce(&app, &mem, month_start);
         let (tier, settings) = mode::active(&app, &mem);
         let settings = settings.ok_or(BrainError::NotConfigured)?;
         let apps = if settings.share_apps { crate::ledges::open_app_names() } else { Vec::new() };
-        let mut messages = mem.recent_n(mode::history_len(tier)).map_err(|e| BrainError::Other(e.to_string()))?;
+        let mut messages = mem.recent_n(chat, mode::history_len(tier)).map_err(|e| BrainError::Other(e.to_string()))?;
         let mut turn = Msg::new(Role::User, prompt::user_turn(&text, &local_time, &apps));
         turn.images = images.clone();
         messages.push(turn);
@@ -119,7 +130,7 @@ pub async fn chat_send(
             system_stable: prompt::stable(&super::personality::load(mem.dir())),
             system_memory: {
                 // Memories, summary, then the installed skills (all change rarely).
-                let mut m = prompt::memory_block(&mem.memories(), &mem.summary());
+                let mut m = prompt::memory_block(&mem.memories(), &mem.summary(chat));
                 let skills = crate::skills::prompt_block(&app);
                 if !skills.is_empty() {
                     if !m.is_empty() {
@@ -141,7 +152,7 @@ pub async fn chat_send(
             max_tokens: REPLY_MAX_TOKENS,
             tools: Vec::new(),
         };
-        (tier, settings, req, budget_notice)
+        (tier, settings, req, budget_notice, chat)
     };
 
     let key = secrets::get(&settings.provider);
@@ -153,6 +164,10 @@ pub async fn chat_send(
     req.tools = mode::tools_for(tier, tool_state.offered());
     let mut suggest_high = None;
     let task = tools::TaskGuard::begin(&app);
+    let started = std::time::Instant::now();
+    if let Some(d) = app.try_state::<crate::docs::DocState>() {
+        d.begin_turn();
+    }
     // How long each part takes (timing.jsonl in the app data folder).
     let clock = timing::Clock::default();
     let timing_base = timing::Record::new(&local_time, &settings.provider, &settings.model, &req);
@@ -321,29 +336,39 @@ pub async fn chat_send(
     if clean.is_empty() && late_error.is_none() && notice.is_none() {
         notice = Some(super::turn::empty_reply_notice(last_truncated).to_string());
     }
-    {
+    let (chat, extra) = {
         // History keeps a short note of what was done (and why it stopped), so the next turn knows.
         let saved = super::turn::history_entry(&clean, &actions, late_error.as_ref());
+        let extra = turn_extra(&app, started);
         let mem = state.mem();
-        let save = || -> rusqlite::Result<()> {
+        let save = || -> rusqlite::Result<(i64, super::chats::TurnExtra)> {
             // History keeps text only; note that pictures were shown.
             let said = if images.is_empty() { text.clone() } else { format!("{text}
 
 (sent {} picture(s))", images.len()) };
-            mem.add(Role::User, said.trim())?;
+            let chat = mem.add(chat, Role::User, said.trim())?;
             if !saved.trim().is_empty() {
-                mem.add(Role::Assistant, saved.trim())?;
+                mem.add_reply(chat, saved.trim(), &extra)?;
             }
-            Ok(())
+            Ok((chat, extra))
         };
-        save().map_err(|e| BrainError::Other(e.to_string()))?;
-    }
+        save().map_err(|e| BrainError::Other(e.to_string()))?
+    };
     if !used.is_empty() {
         let _ = state.mem().add_usage(&settings.provider, &settings.model, &used);
     }
-    maybe_summarize(app, settings);
+    maybe_summarize(app, settings, chat);
     let notice = super::turn::join_notice(budget_notice, notice);
-    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error, suggest_high })
+    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error, suggest_high, chat, extra })
+}
+
+/// What this turn did besides talking: its tool steps and the files written.
+fn turn_extra(app: &AppHandle, started: std::time::Instant) -> super::chats::TurnExtra {
+    super::chats::TurnExtra {
+        steps: app.state::<ToolState>().turn_steps(),
+        works: app.try_state::<crate::docs::DocState>().map(|d| d.turn_works()).unwrap_or_default(),
+        secs: started.elapsed().as_secs(),
+    }
 }
 
 const STOPPED: &str = "⏹ ຢຸດແລ້ວ";
@@ -450,7 +475,7 @@ async fn openrouter_credits(http: &reqwest::Client, key: &str) -> Option<Credits
 }
 
 /// Fold messages that slid out of the window into the summary, in the background.
-fn maybe_summarize(app: AppHandle, settings: Settings) {
+fn maybe_summarize(app: AppHandle, settings: Settings, chat: i64) {
     tauri::async_runtime::spawn(async move {
         let state = app.state::<BrainState>();
         if state.summarizing.swap(true, Ordering::SeqCst) {
@@ -459,7 +484,7 @@ fn maybe_summarize(app: AppHandle, settings: Settings) {
         let result: anyhow::Result<()> = async {
             let Some((lines, upto, old)) = ({
                 let mem = state.mem();
-                mem.due_for_summary()?.map(|(l, u)| (l, u, mem.summary()))
+                mem.due_for_summary(chat)?.map(|(l, u)| (l, u, mem.summary(chat)))
             }) else {
                 return Ok(());
             };
@@ -477,7 +502,7 @@ fn maybe_summarize(app: AppHandle, settings: Settings) {
             }
             let (summary, _) = ReplyFilter::clean(&reply.text);
             if !summary.is_empty() {
-                state.mem().set_summary(&summary, upto)?;
+                state.mem().set_summary(chat, &summary, upto)?;
             }
             Ok(())
         }
@@ -602,10 +627,11 @@ pub async fn list_models(
 
 #[tauri::command]
 pub fn last_reply(state: State<'_, BrainState>) -> Option<String> {
-    state.mem().last_reply()
+    let mem = state.mem();
+    mem.last_reply(mem.current_chat())
 }
 
-/// Forget the conversation and its summary. memories.md is left alone.
+/// Forget every chat and its summary. memories.md is left alone.
 #[tauri::command]
 pub fn reset_memory(state: State<'_, BrainState>) -> Result<(), String> {
     state.mem().clear().map_err(|e| e.to_string())

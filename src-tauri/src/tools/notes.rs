@@ -1,6 +1,8 @@
 //! Miss Viwe's knowledge base: plain Markdown files in Documents\Miss Viwe,
-//! easy to open, edit and back up. Three sections, one folder each; car
-//! knowledge always has its own. Notes are never overwritten.
+//! easy to open, edit and back up. Four sections, one folder each; car
+//! knowledge always has its own, and "ເອກະສານ" holds the files she makes
+//! (reports, code, web pages, drawings) when the user names no other place.
+//! Notes are never overwritten.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -14,7 +16,11 @@ const SEARCH_FILES: usize = 8;
 const SEARCH_LINES: usize = 3;
 
 /// (key the model uses, folder name on disk)
-pub const SECTIONS: &[(&str, &str)] = &[("cars", "ລົດຍົນ"), ("creative", "ງານສ້າງສັນ"), ("notes", "ບັນທຶກ")];
+pub const SECTIONS: &[(&str, &str)] =
+    &[("cars", "ລົດຍົນ"), ("creative", "ງານສ້າງສັນ"), ("notes", "ບັນທຶກ"), ("documents", DOCS_FOLDER)];
+
+/// Where write_file saves when the user names no folder.
+pub const DOCS_FOLDER: &str = "ເອກະສານ";
 
 pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().document_dir().map(|d| d.join("Miss Viwe")).map_err(|e| format!("no Documents folder: {e}"))
@@ -28,7 +34,7 @@ pub fn section_dir(root: &Path, section: &str) -> Result<PathBuf, String> {
         .iter()
         .find(|(key, folder)| key.eq_ignore_ascii_case(s) || *folder == s)
         .map(|(_, folder)| root.join(folder))
-        .ok_or_else(|| format!("unknown section \"{s}\"; use cars, creative or notes"))
+        .ok_or_else(|| format!("unknown section \"{s}\"; use cars, creative, notes or documents"))
 }
 
 fn key_of(folder: &str) -> Option<&'static str> {
@@ -129,11 +135,39 @@ pub fn counts(root: &Path) -> Vec<(&'static str, &'static str, usize)> {
     SECTIONS
         .iter()
         .map(|(key, folder)| {
-            let mut v = Vec::new();
-            md_files(&root.join(folder), None, &mut v);
-            (*key, *folder, v.len())
+            let dir = root.join(folder);
+            // The documents folder holds any kind of file; the others count notes.
+            let n = if *folder == DOCS_FOLDER {
+                count_files(&dir, 3)
+            } else {
+                let mut v = Vec::new();
+                md_files(&dir, None, &mut v);
+                v.len()
+            };
+            (*key, *folder, n)
         })
         .collect()
+}
+
+/// Files in a folder and its subfolders, down to `depth` levels.
+fn count_files(dir: &Path, depth: usize) -> usize {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_file() => 1,
+            Ok(t) if t.is_dir() && depth > 0 => count_files(&e.path(), depth - 1),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// Create the section folders (so the user sees them when opening the knowledge base).
+pub fn ensure_sections(root: &Path) {
+    for (_, folder) in SECTIONS {
+        let _ = std::fs::create_dir_all(root.join(folder));
+    }
 }
 
 fn age(modified: SystemTime, now: SystemTime) -> String {
@@ -246,6 +280,26 @@ mod tests {
     }
 
     #[test]
+    fn the_documents_folder_counts_every_file() {
+        let r = std::env::temp_dir().join(format!("viwe-docs-count-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&r);
+        ensure_sections(&r);
+        for (_, folder) in SECTIONS {
+            assert!(r.join(folder).is_dir(), "{folder} created");
+        }
+        let docs = r.join(DOCS_FOLDER);
+        std::fs::write(docs.join("ລາຍງານ.md"), "# x").unwrap();
+        std::fs::write(docs.join("ແຜນຜັງ.svg"), "<svg/>").unwrap();
+        std::fs::create_dir_all(docs.join("site")).unwrap();
+        std::fs::write(docs.join("site").join("index.html"), "<p>").unwrap();
+        std::fs::write(r.join("ບັນທຶກ").join("a.txt"), "not a note").unwrap();
+        let c = counts(&r);
+        assert_eq!(c.iter().find(|x| x.0 == "documents").map(|x| x.2), Some(3), "md, svg and the page in its folder");
+        assert_eq!(c.iter().find(|x| x.0 == "notes").map(|x| x.2), Some(0), "notes count only .md");
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
     fn names_are_safe_and_keep_lao() {
         assert_eq!(safe_name("ສະຫຼຸບຂ່າວ ມື້ນີ້"), "ສະຫຼຸບຂ່າວ ມື້ນີ້");
         assert_eq!(safe_name("a/b\\c:d*e?f\"g<h>i|j"), "a b c d e f g h i j");
@@ -264,6 +318,8 @@ mod tests {
         assert_eq!(section_dir(r, "CARS").unwrap(), r.join("ລົດຍົນ"));
         assert_eq!(section_dir(r, "ງານສ້າງສັນ").unwrap(), r.join("ງານສ້າງສັນ"));
         assert_eq!(section_dir(r, "").unwrap(), r.join("ບັນທຶກ"));
+        assert_eq!(section_dir(r, "documents").unwrap(), r.join("ເອກະສານ"));
+        assert_eq!(section_dir(r, "ເອກະສານ").unwrap(), r.join("ເອກະສານ"));
         assert!(section_dir(r, "../../Windows").is_err());
     }
 

@@ -6,6 +6,7 @@ pub mod agent_cli;
 pub mod agy_home;
 pub mod anthropic;
 pub mod caps;
+pub mod chats;
 pub mod commands;
 pub mod errors;
 pub mod gemini;

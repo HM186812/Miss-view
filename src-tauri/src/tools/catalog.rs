@@ -34,8 +34,8 @@ fn obj(props: Value, required: &[&str]) -> Value {
 fn section_schema() -> Value {
     json!({
         "type": "string",
-        "enum": ["cars", "creative", "notes"],
-        "description": "cars = everything about cars (repair, parts, imports, building); creative = drawings, songs, scripts, novels; notes = everything else"
+        "enum": ["cars", "creative", "notes", "documents"],
+        "description": "cars = everything about cars (repair, parts, imports, building); creative = drawings, songs, scripts, novels; documents = reports, letters, plans and other finished documents; notes = everything else"
     })
 }
 
@@ -229,7 +229,8 @@ pub const TOOLS: &[Tool] = &[
         level: Level::Ask,
         label: "ຂຽນໄຟລ໌",
         description: "Create a file: code, scripts, web pages, SVG drawings, documents. \
-                      An existing file is replaced only with overwrite true, and only if the user asked to replace it \
+                      Give just a file name (e.g. report.md or site\\index.html) to save it in your documents folder in the knowledge base; \
+                      give a full path only where the user asked. An existing file is replaced only with overwrite true, and only if the user asked to replace it \
                       (the old version goes to the Recycle Bin).",
         schema: || {
             obj(

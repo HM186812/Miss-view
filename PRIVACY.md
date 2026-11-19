@@ -26,7 +26,7 @@ All on your computer:
 
 | What | Where |
 |---|---|
-| Conversation history, summary, token usage | `%APPDATA%\com.missviwe.app\memory.db` |
+| Saved chats (messages, a summary per chat, and for each reply the tool steps and the paths of files she wrote), token usage | `%APPDATA%\com.missviwe.app\memory.db` |
 | What she remembers about you | `%APPDATA%\com.missviwe.app\memories.md` |
 | Her personality | `%APPDATA%\com.missviwe.app\personality.md` |
 | Settings, tool permissions, news feeds | `%APPDATA%\com.missviwe.app\settings.json` |
@@ -38,7 +38,8 @@ All on your computer:
 
 ## Deleting your data
 
-- **Settings → ຄວາມຈຳ → ລຶບການລົມ**: history and summary.
+- **Chat panel → ບົດສົນທະນາ → 🗑**: one saved chat.
+- **Settings → ຄວາມຈຳ → ລຶບການລົມ**: every saved chat and its summary.
 - **Settings → ຄວາມຈຳ → ລຶບຄວາມຈຳທັງໝົດ**: also `memories.md` (moved to the Recycle Bin).
 - **Settings → ສະໝອງ → forget key** removes an API key from the keychain.
 - Uninstalling leaves your data in place; delete `%APPDATA%\com.missviwe.app\` and `Documents\Miss Viwe\` to remove everything.

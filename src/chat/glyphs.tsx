@@ -34,6 +34,16 @@ const GLYPHS = {
   shield:<path d="M12 3.5l7 2.8v5.2c0 4.3-2.9 7.6-7 9-4.1-1.4-7-4.7-7-9V6.3l7-2.8z" />,
   warn: <path d="M12 4l9 15.5H3L12 4zM12 10v4.5M12 17h.01" />,
   stop: <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none" />,
+  chats: (
+    <>
+      <path d="M5 4.5h14A1.5 1.5 0 0 1 20.5 6v9a1.5 1.5 0 0 1-1.5 1.5h-8l-4.5 3.5v-3.5H5A1.5 1.5 0 0 1 3.5 15V6A1.5 1.5 0 0 1 5 4.5z" />
+      <path d="M8 9h8M8 12.5h5" />
+    </>
+  ),
+  plus: <path d="M12 5.5v13M5.5 12h13" />,
+  caret: <path d="M8 10l4 4 4-4" />,
+  list: <path d="M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
+  trash: <path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.4L17 7" />,
 };
 
 export function Glyph({ name, size = 16 }: { name: keyof typeof GLYPHS; size?: number }) {

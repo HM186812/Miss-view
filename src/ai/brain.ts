@@ -167,6 +167,52 @@ export interface Reply {
   error: unknown | null;
   /** In Normal mode she asked to switch to High mode (her reason). */
   suggest_high: string | null;
+  /** The chat this turn was saved in. */
+  chat: number;
+  /** Steps she took and files she made (saved with the reply). */
+  extra: TurnExtra;
+}
+
+/** One tool step of a turn, as saved with her reply. */
+export interface SavedStep {
+  summary: string;
+  status: "asking" | "running" | "done" | "denied" | "error";
+  /** Why it failed (failed steps only). */
+  detail?: string;
+}
+
+/** A file she wrote during a turn. */
+export interface SavedWork {
+  path: string;
+  name: string;
+}
+
+export interface TurnExtra {
+  steps: SavedStep[];
+  works: SavedWork[];
+  secs: number;
+}
+
+/** A saved conversation, for the list in the chat panel. */
+export interface ChatInfo {
+  id: number;
+  title: string;
+  /** Unix seconds of the last message. */
+  updated_at: number;
+  messages: number;
+}
+
+export interface ChatLine {
+  role: "user" | "assistant";
+  text: string;
+  /** Her replies that used tools or made files. */
+  extra?: TurnExtra;
+}
+
+/** A chat and its messages. id 0 = a new chat with nothing saved yet. */
+export interface OpenChat {
+  id: number;
+  lines: ChatLine[];
 }
 
 /** Normal = budget (cheap model, everyday tools); High = the strong model, every tool. */
@@ -245,6 +291,12 @@ export const brain = {
   listModels: (settings: Settings, apiKey?: string) =>
     invoke<string[]>("list_models", { settings, apiKey: apiKey || null }),
   lastReply: () => invoke<string | null>("last_reply"),
+  chatCurrent: () => invoke<OpenChat>("chat_current"),
+  chatList: () => invoke<ChatInfo[]>("chat_list"),
+  /** Open a saved chat (0 = start a new one). */
+  chatOpen: (id: number) => invoke<OpenChat>("chat_open", { id }),
+  /** Delete a chat; returns the chat that is current afterwards. */
+  chatDelete: (id: number) => invoke<OpenChat>("chat_delete", { id }),
   resetMemory: () => invoke<void>("reset_memory"),
   openMemories: () => invoke<void>("open_memories"),
   openPersonality: () => invoke<void>("open_personality"),

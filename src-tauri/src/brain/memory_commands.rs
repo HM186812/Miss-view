@@ -2,6 +2,7 @@
 //! knowledge base at a glance, and the two "forget" buttons.
 
 use super::commands::BrainState;
+use super::chats::{ChatInfo, ChatLine};
 use super::memory;
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -32,7 +33,7 @@ pub fn memory_view(app: AppHandle, state: State<'_, BrainState>) -> Result<Memor
     let root = crate::tools::notes_root(&app)?;
     Ok(MemoryView {
         facts: memory::facts(&text),
-        summary: mem.summary(),
+        summary: mem.summary(mem.current_chat()),
         messages: mem.message_count().map_err(|e| e.to_string())?,
         notes: crate::tools::note_counts(&root).into_iter().map(|(key, folder, count)| NoteCount { key, folder, count }).collect(),
         notes_dir: root.to_string_lossy().into_owned(),
@@ -51,7 +52,7 @@ pub fn memory_remove(state: State<'_, BrainState>, fact: String) -> Result<(), S
     memory::remove_fact(state.mem().memories_path(), &fact)
 }
 
-/// Forget the conversation and its summary; with `everything`, memories.md
+/// Forget every chat and its summary; with `everything`, memories.md
 /// too (to the Recycle Bin). Notes and personality.md are never touched.
 #[tauri::command]
 pub fn memory_clear(state: State<'_, BrainState>, everything: bool) -> Result<(), String> {
@@ -67,5 +68,49 @@ pub fn memory_clear(state: State<'_, BrainState>, everything: bool) -> Result<()
 pub fn notes_open_folder(app: AppHandle) -> Result<(), String> {
     let root = crate::tools::notes_root(&app)?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    crate::tools::ensure_note_sections(&root);
     app.opener().open_path(root.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------- chats (the chat panel's list)
+
+#[derive(Serialize)]
+pub struct OpenChat {
+    /// 0 = a new chat with nothing saved yet.
+    id: i64,
+    lines: Vec<ChatLine>,
+}
+
+fn open_chat(mem: &memory::Memory, id: i64) -> Result<OpenChat, String> {
+    let lines = if id == 0 { Vec::new() } else { mem.chat_lines(id).map_err(|e| e.to_string())? };
+    Ok(OpenChat { id, lines })
+}
+
+/// The chat she answers in, with its messages.
+#[tauri::command]
+pub fn chat_current(state: State<'_, BrainState>) -> Result<OpenChat, String> {
+    let mem = state.mem();
+    open_chat(&mem, mem.current_chat())
+}
+
+/// Saved chats, newest first.
+#[tauri::command]
+pub fn chat_list(state: State<'_, BrainState>) -> Result<Vec<ChatInfo>, String> {
+    state.mem().list_chats().map_err(|e| e.to_string())
+}
+
+/// Make a saved chat current (0 = start a new chat) and return its messages.
+#[tauri::command]
+pub fn chat_open(state: State<'_, BrainState>, id: i64) -> Result<OpenChat, String> {
+    let mem = state.mem();
+    mem.set_current_chat(id).map_err(|_| "ບໍ່ພົບບົດສົນທະນານີ້ ອາດຖືກລົບໄປແລ້ວ".to_string())?;
+    open_chat(&mem, id)
+}
+
+/// Delete a saved chat; returns the chat that is current afterwards.
+#[tauri::command]
+pub fn chat_delete(state: State<'_, BrainState>, id: i64) -> Result<OpenChat, String> {
+    let mem = state.mem();
+    mem.delete_chat(id).map_err(|e| e.to_string())?;
+    open_chat(&mem, mem.current_chat())
 }

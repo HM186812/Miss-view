@@ -8,8 +8,8 @@ A Lao-first AI desktop companion for Windows: a pixel character who walks on the
 - LLM: one `Provider` trait in `src-tauri/src/brain/`, with an Anthropic adapter and an OpenAI-compatible adapter (OpenAI, Ollama, LM Studio, OpenRouter, NVIDIA). Streaming, tool use. Monthly plans run through their CLI (`agent_cli.rs` + `subscription.rs`: Antigravity, Claude Code, Codex; Gemini CLI dropped: Google moved its plans to Antigravity on 18 June 2026), Miss Viwe's tools run through `<tool_call>` tags while the CLI's own tools stay off and any native CLI tool event kills the process. Antigravity runs with HOME/USERPROFILE pointed at a clean home (`agy_home.rs`: sign-in files only), so the user's MCP servers, plugins and hooks don't start on every message. Each reply's timings go to `timing.jsonl` (`brain/timing.rs`). For Google API key usage, use the Gemini API preset.
 - Voice: `cpal` mic, `sherpa-onnx` (VAD, ASR, TTS; models downloaded on first use, pinned in `src-tauri/voice-models.lock.json`), `rodio` playback.
 - Computer control: `xcap` screenshots, `enigo` mouse/keyboard, the `windows` crate (window rects, UI Automation, media control).
-- Storage: SQLite (`rusqlite`) for chat history + summary, `memories.md` and `personality.md` (user-editable, in the app data folder), API keys in the OS keychain (`keyring`), settings in `tauri-plugin-store`.
-- Knowledge base: Markdown notes in `Documents\Miss Viwe\`, one folder per section (`ລົດຍົນ` = cars, kept apart from everything else; `ງານສ້າງສັນ` = creative; `ບັນທຶກ` = notes).
+- Storage: SQLite (`rusqlite`) for saved chats (`brain/chats.rs`: messages + a summary per chat; one chat is current), `memories.md` and `personality.md` (user-editable, in the app data folder), API keys in the OS keychain (`keyring`), settings in `tauri-plugin-store`.
+- Knowledge base: Markdown notes in `Documents\Miss Viwe\`, one folder per section (`ລົດຍົນ` = cars, kept apart from everything else; `ງານສ້າງສັນ` = creative; `ບັນທຶກ` = notes; `ເອກະສານ` = documents: where write_file saves when given just a file name, filled in before the approval card).
 
 ## Commands
 
@@ -39,7 +39,7 @@ src/
   App.tsx, App.css     character window: wires everything together
   character/           sprites, state machine (states.ts), movement (useCompanion.ts), menus
   desktop/             where she can sit: window edges, desktop icons, taskbar buttons, drops
-  chat/                chat panel, voice panel, image attach
+  chat/                chat panel (reply bubble with steps + files, side menus: saved chats, sent messages; send queue), voice panel, image attach
   voice/               push-to-talk + call mode UI (CallBar)
   tools/               tool permission panel, approval card
   media/               now-playing bar and player window
@@ -56,7 +56,7 @@ src-tauri/src/
                        notes (knowledge base), files, input (keyboard), focus
   ledges.rs, perches.rs  window rects, desktop icons, taskbar buttons
   media.rs, settings.rs, skills.rs, news.rs (RSS for get_news)
-  docs.rs              document window: reads only files she wrote this session
+  docs.rs              document window: reads only files she wrote (this session, or saved with a reply in memory.db)
 public/sprites, public/cursors   the developer's own art
 ```
 

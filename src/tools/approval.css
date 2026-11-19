@@ -1,5 +1,5 @@
 /* Allow / Deny card. With the chat closed it floats at the top of her window;
-   with the chat open it docks on her right, above the works pane. */
+   with the chat open it docks on her right. */
 .approval {
   --c-bg: #0e0e0d;
   --c-surface: #171716;

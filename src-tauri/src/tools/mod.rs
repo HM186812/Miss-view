@@ -30,6 +30,11 @@ pub fn notes_root(app: &AppHandle) -> Result<PathBuf, String> {
     notes::root(app)
 }
 
+/// Create every section folder (ລົດຍົນ, ງານສ້າງສັນ, ບັນທຶກ, ເອກະສານ).
+pub fn ensure_note_sections(root: &std::path::Path) {
+    notes::ensure_sections(root)
+}
+
 /// Notes per section, for Settings → ຄວາມຈຳ.
 pub fn note_counts(root: &std::path::Path) -> Vec<(&'static str, &'static str, usize)> {
     notes::counts(root)
@@ -111,6 +116,8 @@ pub struct ToolState {
     /// The user approved a plan_task in this message: screen tools stop asking.
     task_ok: AtomicBool,
     last_shot: Mutex<Option<exec::Shot>>,
+    /// This message's steps by call id, newest status, saved with her reply.
+    turn_steps: Mutex<Vec<(String, crate::brain::chats::SavedStep)>>,
 }
 
 impl ToolState {
@@ -126,6 +133,7 @@ impl ToolState {
             running: AtomicBool::new(false),
             task_ok: AtomicBool::new(false),
             last_shot: Mutex::new(None),
+            turn_steps: Mutex::new(Vec::new()),
         }
     }
 
@@ -138,6 +146,26 @@ impl ToolState {
     /// A screen task was approved in this message (more rounds allowed).
     pub fn task_approved(&self) -> bool {
         self.task_ok.load(Ordering::SeqCst)
+    }
+
+    /// The steps of the message being answered, in order.
+    pub fn turn_steps(&self) -> Vec<crate::brain::chats::SavedStep> {
+        self.turn_steps.lock().map(|s| s.iter().map(|(_, st)| st.clone()).collect()).unwrap_or_default()
+    }
+
+    fn note_step(&self, call_id: &str, summary: &str, status: &str, detail: &str) {
+        let failed = status == "error" || status == "denied";
+        let step = crate::brain::chats::SavedStep {
+            summary: summary.into(),
+            status: status.into(),
+            detail: if failed { exec::truncate(detail, 300) } else { String::new() },
+        };
+        if let Ok(mut all) = self.turn_steps.lock() {
+            match all.iter_mut().find(|(id, _)| id == call_id) {
+                Some((_, old)) => *old = step,
+                None => all.push((call_id.to_string(), step)),
+            }
+        }
     }
 
     pub fn cancelled(&self) -> bool {
@@ -207,6 +235,7 @@ impl TaskGuard {
         t.cancel.store(false, Ordering::SeqCst);
         t.running.store(true, Ordering::SeqCst);
         t.task_ok.store(false, Ordering::SeqCst);
+        t.turn_steps.lock().map(|mut s| s.clear()).ok();
         Self { app: app.clone() }
     }
 
@@ -269,6 +298,21 @@ struct StepDto {
     detail: String,
 }
 
+/// write_file with just a file name saves in the knowledge base's documents
+/// folder. The full path is filled in before the approval card is shown, so
+/// the user sees exactly where it goes.
+fn with_default_folder(app: &AppHandle, tool: &str, mut input: Value) -> Value {
+    if tool != "write_file" {
+        return input;
+    }
+    let Ok(root) = notes::root(app) else { return input };
+    let docs = root.join(notes::DOCS_FOLDER);
+    if let Some(full) = input.get("path").and_then(Value::as_str).and_then(|p| files::in_docs(p, &docs)) {
+        input["path"] = Value::String(full.to_string_lossy().into_owned());
+    }
+    input
+}
+
 fn unix_now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -278,6 +322,7 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
     let t = app.state::<ToolState>();
     let fail = |text: String| ToolResult { call_id: call.id.clone(), text, image: None, is_error: true };
     let emit_step = |summary: &str, status: &'static str, detail: &str| {
+        t.note_step(&call.id, summary, status, detail);
         let _ = app.emit(
             "tool-step",
             StepDto { step, call_id: call.id.clone(), tool: call.name.clone(), summary: summary.into(), status, detail: detail.into() },
@@ -294,6 +339,7 @@ pub async fn run_call(app: &AppHandle, guard: &TaskGuard, call: &ToolCall, step:
             return fail(format!("The arguments were not valid JSON: {}. Call the tool again with valid JSON.", exec::truncate(raw, 200)));
         }
     };
+    let input = with_default_folder(app, tool.name, input);
     let summary = describe(tool.name, &input);
     if let Err(e) = catalog::validate(&(tool.schema)(), &input) {
         t.log(json!({ "time": unix_now(), "local_time": local_time, "tool": tool.name, "args": input, "decision": "invalid", "error": e }));

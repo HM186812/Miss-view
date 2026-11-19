@@ -1,8 +1,9 @@
 //! The document window: shows what she just wrote (a note or a file) so the
 //! user can read it right away.
 //!
-//! The window only ever reads files she wrote this session (`DocState`), never
-//! a path it is handed, and its content is shown as data: Markdown without raw
+//! The window only ever reads files she wrote: this session (`DocState`), or
+//! saved as her work with a reply in memory.db (which her tools can't write);
+//! never any other path it is handed, and its content is shown as data: Markdown without raw
 //! HTML, SVG as an image, everything else as plain text.
 
 use serde::Serialize;
@@ -22,6 +23,8 @@ pub struct DocState {
     written: Mutex<HashSet<PathBuf>>,
     /// Newest first, for the window's list.
     recent: Mutex<Vec<PathBuf>>,
+    /// Written while answering the current message (saved with her reply).
+    turn: Mutex<Vec<PathBuf>>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -54,8 +57,29 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
 }
 
 impl DocState {
+    /// A new message: start its list of files.
+    pub fn begin_turn(&self) {
+        self.turn.lock().map(|mut t| t.clear()).ok();
+    }
+
+    /// Files written while answering the current message, in order.
+    pub fn turn_works(&self) -> Vec<crate::brain::chats::SavedWork> {
+        let list = self.turn.lock().map(|t| t.clone()).unwrap_or_default();
+        list.iter()
+            .map(|p| crate::brain::chats::SavedWork {
+                path: p.to_string_lossy().into_owned(),
+                name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            })
+            .collect()
+    }
+
     fn add(&self, path: &Path) {
         let p = path.to_path_buf();
+        if let Ok(mut t) = self.turn.lock() {
+            if !t.contains(&p) {
+                t.push(p.clone());
+            }
+        }
         if let Ok(mut w) = self.written.lock() {
             w.insert(p.clone());
         }
@@ -107,20 +131,35 @@ fn load(path: &Path) -> Result<DocView, String> {
     })
 }
 
-fn checked(state: &DocState, path: &str) -> Result<PathBuf, String> {
+/// A file the window may open: one she wrote this session, or one saved as
+/// her work with a reply in a chat (memory.db, which her tools can't write).
+fn checked(app: &AppHandle, state: &DocState, path: &str) -> Result<PathBuf, String> {
+    checked_by(state, path, |p| app.try_state::<crate::brain::commands::BrainState>().is_some_and(|b| b.is_saved_work(p)))
+}
+
+fn checked_by(state: &DocState, path: &str, saved_work: impl FnOnce(&str) -> bool) -> Result<PathBuf, String> {
     let p = PathBuf::from(path);
     if state.allowed(&p) {
-        Ok(p)
-    } else {
-        Err("ເປີດໄດ້ສະເພາະເອກະສານທີ່ Viwe ຂຽນ".into())
+        return Ok(p);
     }
+    let saved = saved_work(path);
+    if saved && p.is_file() {
+        if let Ok(mut w) = state.written.lock() {
+            w.insert(p.clone());
+        }
+        return Ok(p);
+    }
+    if saved {
+        return Err("ບໍ່ພົບໄຟລ໌ນີ້ແລ້ວ ອາດຖືກຍ້າຍ ຫຼື ລົບໄປ".into());
+    }
+    Err("ເປີດໄດ້ສະເພາະເອກະສານທີ່ Viwe ຂຽນ".into())
 }
 
 /// The document at `path` (one she wrote), or the newest one.
 #[tauri::command]
-pub fn doc_get(state: State<'_, DocState>, path: Option<String>) -> Result<Option<DocView>, String> {
+pub fn doc_get(app: AppHandle, state: State<'_, DocState>, path: Option<String>) -> Result<Option<DocView>, String> {
     let p = match path {
-        Some(p) => checked(&state, &p)?,
+        Some(p) => checked(&app, &state, &p)?,
         None => match state.newest().filter(|p| kind_of(p).is_some()) {
             Some(p) => p,
             None => return Ok(None),
@@ -174,7 +213,7 @@ pub fn doc_works(state: State<'_, DocState>) -> Vec<Work> {
 /// in its own app. Only files she wrote.
 #[tauri::command]
 pub fn doc_focus(app: AppHandle, state: State<'_, DocState>, path: String) -> Result<(), String> {
-    let p = checked(&state, &path)?;
+    let p = checked(&app, &state, &path)?;
     if kind_of(&p).is_none() {
         return app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string());
     }
@@ -190,14 +229,14 @@ pub fn doc_focus(app: AppHandle, state: State<'_, DocState>, path: String) -> Re
 /// Open in the user's default app.
 #[tauri::command]
 pub fn doc_open_external(app: AppHandle, state: State<'_, DocState>, path: String) -> Result<(), String> {
-    let p = checked(&state, &path)?;
+    let p = checked(&app, &state, &path)?;
     app.opener().open_path(p.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Show it in File Explorer.
 #[tauri::command]
 pub fn doc_reveal(app: AppHandle, state: State<'_, DocState>, path: String) -> Result<(), String> {
-    let p = checked(&state, &path)?;
+    let p = checked(&app, &state, &path)?;
     app.opener().reveal_item_in_dir(p).map_err(|e| e.to_string())
 }
 
@@ -227,10 +266,39 @@ mod tests {
     #[test]
     fn only_files_she_wrote_can_be_read() {
         let s = DocState::default();
-        assert!(checked(&s, r"C:\Users\x\.ssh\id_rsa").is_err());
+        let none = |_: &str| false;
+        assert!(checked_by(&s, r"C:\Users\x\.ssh\id_rsa", none).is_err());
         s.add(Path::new(r"C:\notes\a.md"));
-        assert!(checked(&s, r"C:\notes\a.md").is_ok());
-        assert!(checked(&s, r"C:\notes\b.md").is_err());
+        assert!(checked_by(&s, r"C:\notes\a.md", none).is_ok());
+        assert!(checked_by(&s, r"C:\notes\b.md", none).is_err());
+    }
+
+    #[test]
+    fn saved_works_open_while_the_file_exists() {
+        let s = DocState::default();
+        let d = std::env::temp_dir().join(format!("viwe-saved-work-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("old.md");
+        std::fs::write(&f, "# old").unwrap();
+        let path = f.to_string_lossy().into_owned();
+        assert!(checked_by(&s, &path, |_| false).is_err(), "not saved: refused");
+        assert!(checked_by(&s, &path, |p| p == path).is_ok(), "saved with a reply: opens");
+        assert!(s.allowed(&f), "and stays readable for the window");
+        let gone = d.join("gone.md").to_string_lossy().into_owned();
+        assert!(checked_by(&s, &gone, |_| true).unwrap_err().contains("ບໍ່ພົບ"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_turn_lists_the_files_written_during_it() {
+        let s = DocState::default();
+        s.add(Path::new("before.md"));
+        s.begin_turn();
+        s.add(Path::new(r"C:\n\a.md"));
+        s.add(Path::new(r"C:\n\b.svg"));
+        s.add(Path::new(r"C:\n\a.md"));
+        let names: Vec<_> = s.turn_works().into_iter().map(|w| w.name).collect();
+        assert_eq!(names, ["a.md", "b.svg"]);
     }
 
     #[test]

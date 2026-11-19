@@ -5,7 +5,7 @@ import "./approval.css";
 
 /** Allow / Deny for one tool call, or for a whole screen task (plan_task).
  *  Enter = Allow is deliberately not bound.
- *  `docked`: with the chat open it sits on her right, above the works pane. */
+ *  `docked`: with the chat open it sits on her right. */
 export function ApprovalCard({ ask, docked = false }: { ask: Ask; docked?: boolean }) {
   const denyRef = useRef<HTMLButtonElement>(null);
   const danger = ask.level === "danger" || !!ask.warning;
