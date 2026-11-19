@@ -23,31 +23,49 @@ pub struct SubscriptionProvider {
 impl Provider for SubscriptionProvider {
     async fn chat(&self, req: ChatRequest, on_chunk: &(dyn Fn(String) + Send + Sync)) -> anyhow::Result<ChatReply> {
         // Tools in `req` are offered via the system prompt and parsed from `<tool_call>` tags.
-        if req.messages.iter().any(|m| !m.images.is_empty()) {
-            return Err(BrainError::ImagesUnsupported.into());
-        }
+        let images: Vec<&super::ImageData> = req.messages.iter().flat_map(|m| &m.images).collect();
         let missing = || BrainError::AgentCli(agent_cli::error_detail("missing", self.kind, ""));
         let (program, mut args) = agent_cli::program(self.kind).ok_or_else(missing)?;
         let dir = RunDir::new()?;
         let files = RunFiles::in_dir(&dir.0);
         std::fs::write(&files.system, agent_cli::system_text(&req))?;
-        args.extend(agent_cli::args(self.kind, &self.model, &files));
         let has_tools = !req.tools.is_empty();
-        let run = Run {
-            kind: self.kind,
-            program,
-            args,
-            // Antigravity: a clean home, so it doesn't start the user's MCP servers,
-            // plugins and hooks on every message (see agy_home.rs).
-            env: match self.kind {
-                Kind::Antigravity => super::agy_home::prepare().map(|h| super::agy_home::env(&h)).unwrap_or_default(),
-                _ => Vec::new(),
-            },
-            dir: dir.0.clone(),
-            stdin: agent_cli::stdin_text(self.kind, &req),
-            quiet: Duration::from_secs(QUIET_SECS),
+        // Antigravity: a clean home, so it doesn't start the user's MCP servers,
+        // plugins and hooks on every message (see agy_home.rs).
+        let env = match self.kind {
+            Kind::Antigravity => super::agy_home::prepare().map(|h| super::agy_home::env(&h)).unwrap_or_default(),
+            _ => Vec::new(),
         };
-        let mut reply = run_cli(&run, on_chunk).await?;
+        let mut stdin = agent_cli::stdin_text(self.kind, &req);
+        let mut reply = if self.kind == Kind::Antigravity && !images.is_empty() {
+            // Its print mode takes text only; ACP prompts can carry pictures.
+            args.extend(super::agy_acp::ARGS.iter().map(|s| s.to_string()));
+            let run = super::agy_acp::AcpRun {
+                program,
+                args,
+                env,
+                dir: dir.0.clone(),
+                model: agent_cli::model_arg(&self.model),
+                text: stdin,
+                images: images.into_iter().cloned().collect(),
+                quiet: Duration::from_secs(QUIET_SECS),
+            };
+            super::agy_acp::run(&run, on_chunk).await?
+        } else {
+            args.extend(agent_cli::args(self.kind, &self.model, &files));
+            if !images.is_empty() {
+                match self.kind {
+                    Kind::ClaudeCli => {
+                        super::cli_images::claude_args(&mut args);
+                        stdin = super::cli_images::claude_stdin(&stdin, &images);
+                    }
+                    Kind::CodexCli => super::cli_images::codex_args(&mut args, &dir.0, &images)?,
+                    Kind::Antigravity => {}
+                }
+            }
+            let run = Run { kind: self.kind, program, args, env, dir: dir.0.clone(), stdin, quiet: Duration::from_secs(QUIET_SECS) };
+            run_cli(&run, on_chunk).await?
+        };
         if !has_tools {
             reply.calls.clear();
         }

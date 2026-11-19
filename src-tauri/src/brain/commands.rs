@@ -102,16 +102,26 @@ pub async fn chat_send(
     text: String,
     local_time: String,
     images: Option<Vec<super::ImageData>>,
+    files: Option<Vec<String>>,
     month_start: Option<i64>,
 ) -> Result<ReplyDto, BrainError> {
     let images = images.unwrap_or_default();
     if images.len() > MAX_IMAGES {
         return Err(BrainError::Other(format!("at most {MAX_IMAGES} pictures per message")));
     }
+    let files = files.unwrap_or_default();
+    if files.len() > super::attach::MAX_FILES {
+        return Err(BrainError::Other(format!("at most {} files per message", super::attach::MAX_FILES)));
+    }
     if state.busy.swap(true, Ordering::SeqCst) {
         return Err(BrainError::Other("still answering the last message".into()));
     }
     let _guard = BusyGuard(&state.busy);
+    // Documents are read off the async threads (a big PDF takes a moment).
+    let attached = {
+        let f = files.clone();
+        tauri::async_runtime::spawn_blocking(move || super::attach::turn_text(&f)).await.unwrap_or_default()
+    };
 
     let (tier, settings, mut req, budget_notice, chat) = {
         let mem = state.mem();
@@ -123,7 +133,7 @@ pub async fn chat_send(
         let settings = settings.ok_or(BrainError::NotConfigured)?;
         let apps = if settings.share_apps { crate::ledges::open_app_names() } else { Vec::new() };
         let mut messages = mem.recent_n(chat, mode::history_len(tier)).map_err(|e| BrainError::Other(e.to_string()))?;
-        let mut turn = Msg::new(Role::User, prompt::user_turn(&text, &local_time, &apps));
+        let mut turn = Msg::new(Role::User, prompt::user_turn(&text, &local_time, &apps) + &attached);
         turn.images = images.clone();
         messages.push(turn);
         let req = ChatRequest {
@@ -342,10 +352,11 @@ pub async fn chat_send(
         let extra = turn_extra(&app, started);
         let mem = state.mem();
         let save = || -> rusqlite::Result<(i64, super::chats::TurnExtra)> {
-            // History keeps text only; note that pictures were shown.
-            let said = if images.is_empty() { text.clone() } else { format!("{text}
-
-(sent {} picture(s))", images.len()) };
+            // History keeps text only: the paths of attached files, and that pictures were shown.
+            let mut said = text.clone() + &super::attach::history_note(&files);
+            if !images.is_empty() {
+                said.push_str(&format!("\n\n(sent {} picture(s))", images.len()));
+            }
             let chat = mem.add(chat, Role::User, said.trim())?;
             if !saved.trim().is_empty() {
                 mem.add_reply(chat, saved.trim(), &extra)?;

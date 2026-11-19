@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AttachInfo } from "../chat/attach";
 
 /** Mirrors brain::Settings in Rust. The API key is never part of it. */
 export interface Settings {
@@ -266,8 +267,20 @@ export function formatTokens(n: number): string {
 }
 
 export const brain = {
-  send: (text: string, localTime: string, images: { media_type: string; base64: string }[] = []) =>
-    invoke<Reply>("chat_send", { text, localTime, images: images.length ? images : null, monthStart: periodStarts().monthStart }),
+  send: (text: string, localTime: string, images: { media_type: string; base64: string }[] = [], files: string[] = []) =>
+    invoke<Reply>("chat_send", {
+      text,
+      localTime,
+      images: images.length ? images : null,
+      files: files.length ? files : null,
+      monthStart: periodStarts().monthStart,
+    }),
+  /** Pick pictures and documents to attach (paths; empty if cancelled). */
+  attachPick: () => invoke<string[]>("attach_pick"),
+  /** Check files before they are shown attached. */
+  attachInfo: (paths: string[]) => invoke<AttachInfo[]>("attach_info", { paths }),
+  /** A picture file's bytes. */
+  attachImage: (path: string) => invoke<{ media_type: string; base64: string }>("attach_image", { path }),
   /** true / false, or null when the model doesn't say. */
   canSee: () => invoke<boolean | null>("model_can_see").catch(() => null),
   /** What the saved model can do; null = unknown. */

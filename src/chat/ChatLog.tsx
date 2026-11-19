@@ -48,11 +48,16 @@ export function SentList({ turns, openKey, onPick, onUnqueue, onClose }: ListPro
                 title={t.user}
               >
                 <span className="sent-text">{t.user}</span>
-                {(t.pics > 0 || t.status !== "done") && (
+                {(t.pics > 0 || t.files.length > 0 || t.status !== "done") && (
                   <span className="sent-tags">
                     {t.pics > 0 && (
                       <span className="turn-tag">
                         <Glyph name="image" size={12} /> {t.pics}
+                      </span>
+                    )}
+                    {t.files.length > 0 && (
+                      <span className="turn-tag" title={t.files.join("\n")}>
+                        <Glyph name="file" size={12} /> {t.files.length}
                       </span>
                     )}
                     {t.status === "queued" && <span className="turn-tag">ລໍຖ້າ</span>}

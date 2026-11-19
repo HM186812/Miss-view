@@ -3,10 +3,13 @@
 
 pub mod accounts;
 pub mod agent_cli;
+pub mod agy_acp;
 pub mod agy_home;
+pub mod attach;
 pub mod anthropic;
 pub mod caps;
 pub mod chats;
+pub mod cli_images;
 pub mod commands;
 pub mod errors;
 pub mod gemini;

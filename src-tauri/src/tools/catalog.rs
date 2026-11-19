@@ -188,7 +188,7 @@ pub const TOOLS: &[Tool] = &[
         name: "read_file",
         level: Level::Ask,
         label: "ອ່ານໄຟລ໌",
-        description: "Read a text file (code, notes, logs, CSV...). Long files: read on with start_line.",
+        description: "Read a text file (code, notes, logs, CSV...) or the text of a PDF, Word, Excel or PowerPoint file. Long files: read on with start_line.",
         schema: || {
             obj(
                 json!({

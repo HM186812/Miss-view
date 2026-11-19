@@ -113,13 +113,15 @@ Licenses: MIT (89), OFL-1.1 (2), MIT OR Apache-2.0 (2), Apache-2.0 OR MIT (1), I
 | vfile | 6.0.3 | MIT |
 | vfile-message | 4.0.4 | MIT |
 
-## Rust crates (700)
+## Rust crates (727)
 
-Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Apache-2.0 OR MIT (28), MIT/Apache-2.0 (24), Unicode-3.0 (18), Apache-2.0 (13), Unlicense OR MIT (10), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (8), MPL-2.0 (7), BSD-3-Clause (6), Apache-2.0/MIT (6), MIT OR Apache-2.0 OR Zlib (6), ISC (4), Apache-2.0 OR ISC OR MIT (3), CDLA-Permissive-2.0 (3), CC0-1.0 OR MIT-0 OR Apache-2.0 (2), Zlib (2), MIT OR Zlib OR Apache-2.0 (2), BSD-3-Clause OR Apache-2.0 (2), BSD-3-Clause OR MIT OR Apache-2.0 (2), MIT OR Apache-2.0 OR LGPL-2.1-or-later (2), Unlicense/MIT (2), Apache-2.0 WITH LLVM-exception (2), 0BSD OR MIT OR Apache-2.0 (1), ISC AND (Apache-2.0 OR ISC) (1), ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) (1), BSD-3-Clause AND MIT (1), BSD-3-Clause/MIT (1), Apache-2.0 AND MIT (1), (Apache-2.0 OR MIT) AND BSD-3-Clause (1), Apache-2.0 / MIT (1), bzip2-1.0.6 (1), BSD-2-Clause (1), BSD-2-Clause OR MIT OR Apache-2.0 (1), CC0-1.0 OR MIT-0 (1), Apache-2.0 AND ISC (1), (MIT OR Apache-2.0) AND Unicode-3.0 (1), BSD-3-Clause AND BSD-2-Clause (1)
+Licenses: MIT OR Apache-2.0 (311), MIT (179), Apache-2.0 OR MIT (64), Zlib OR Apache-2.0 OR MIT (28), MIT/Apache-2.0 (26), Unicode-3.0 (18), Apache-2.0 (13), Unlicense OR MIT (10), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (8), Apache-2.0/MIT (7), MPL-2.0 (7), BSD-3-Clause (6), MIT OR Apache-2.0 OR Zlib (6), ISC (4), Apache-2.0 OR ISC OR MIT (3), (MIT OR Apache-2.0) AND Unicode-3.0 (3), CDLA-Permissive-2.0 (3), CC0-1.0 OR MIT-0 OR Apache-2.0 (2), Zlib (2), MIT OR Zlib OR Apache-2.0 (2), BSD-3-Clause OR Apache-2.0 (2), BSD-3-Clause OR MIT OR Apache-2.0 (2), MIT OR Apache-2.0 OR LGPL-2.1-or-later (2), Unlicense/MIT (2), Apache-2.0 WITH LLVM-exception (2), 0BSD OR MIT OR Apache-2.0 (1), ISC AND (Apache-2.0 OR ISC) (1), ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) (1), BSD-3-Clause AND MIT (1), BSD-3-Clause/MIT (1), Apache-2.0 AND MIT (1), (Apache-2.0 OR MIT) AND BSD-3-Clause (1), MIT / Apache-2.0 (1), Apache-2.0 / MIT (1), bzip2-1.0.6 (1), BSD-2-Clause (1), BSD-2-Clause OR MIT OR Apache-2.0 (1), CC0-1.0 OR MIT-0 (1), Apache-2.0 AND ISC (1), BSD-3-Clause AND BSD-2-Clause (1)
 
 | Package | Version | License |
 |---|---|---|
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| adobe-cmap-parser | 0.4.1 | MIT |
+| aes | 0.8.4 | MIT OR Apache-2.0 |
 | aes | 0.9.4 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
 | alloc-no-stdlib | 3.0.0 | BSD-3-Clause |
@@ -143,6 +145,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | async-trait | 0.1.92 | MIT OR Apache-2.0 |
 | atk | 0.18.2 | MIT |
 | atk-sys | 0.18.2 | MIT |
+| atoi_simd | 0.18.1 | MIT OR Apache-2.0 |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | auto-launch | 0.6.0 | MIT |
 | autocfg | 1.5.1 | Apache-2.0 OR MIT |
@@ -160,6 +163,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 |
+| block-padding | 0.3.3 | MIT OR Apache-2.0 |
 | block2 | 0.6.2 | MIT |
 | blocking | 1.7.0 | Apache-2.0 OR MIT |
 | brotli | 9.1.1 | BSD-3-Clause AND MIT |
@@ -176,24 +180,29 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | bzip2-sys | 0.1.13+1.0.8 | MIT/Apache-2.0 |
 | cairo-rs | 0.18.5 | MIT |
 | cairo-sys-rs | 0.18.2 | MIT |
+| calamine | 0.38.0 | MIT |
 | camino | 1.2.6 | MIT OR Apache-2.0 |
 | cargo_metadata | 0.19.2 | MIT |
 | cargo_toml | 1.0.1 | Apache-2.0 OR MIT |
 | cargo-platform | 0.1.9 | MIT OR Apache-2.0 |
+| cbc | 0.1.2 | MIT OR Apache-2.0 |
 | cc | 1.11.1 | MIT OR Apache-2.0 |
 | cesu8 | 1.1.0 | Apache-2.0/MIT |
 | cexpr | 0.6.0 | Apache-2.0/MIT |
 | cfb | 0.14.0 | MIT |
+| cff-parser | 0.2.0 | MIT OR Apache-2.0 |
 | cfg_aliases | 0.2.2 | MIT |
 | cfg-expr | 0.15.8 | MIT OR Apache-2.0 |
 | cfg-expr | 0.20.11 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | chacha20 | 0.10.2 | MIT OR Apache-2.0 |
 | chrono | 0.4.45 | MIT OR Apache-2.0 |
+| cipher | 0.4.4 | MIT OR Apache-2.0 |
 | cipher | 0.5.2 | MIT OR Apache-2.0 |
 | clang-sys | 1.9.1 | Apache-2.0 |
 | cmake | 0.1.58 | MIT OR Apache-2.0 |
 | cmov | 0.5.4 | Apache-2.0 OR MIT |
+| codepage | 0.1.3 | Apache-2.0 OR MIT |
 | combine | 4.6.9 | MIT |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
@@ -226,6 +235,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | darling_macro | 0.24.1 | MIT |
 | dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
 | dbus | 0.9.12 | Apache-2.0/MIT |
+| debug_unsafe | 0.1.4 | MIT OR Apache-2.0 |
 | deflate64 | 0.1.12 | MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | derive_more | 2.1.1 | MIT |
@@ -253,6 +263,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | dtoa-short | 0.3.5 | MPL-2.0 |
 | dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
+| ecb | 0.1.2 | MIT |
 | either | 1.19.0 | MIT OR Apache-2.0 |
 | embed_plist | 1.2.2 | MIT OR Apache-2.0 |
 | embed-resource | 3.0.12 | MIT |
@@ -264,10 +275,12 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | erased-serde | 0.4.11 | MIT OR Apache-2.0 |
 | errno | 0.3.15 | MIT OR Apache-2.0 |
+| euclid | 0.20.14 | MIT / Apache-2.0 |
 | event-listener | 5.4.2 | Apache-2.0 OR MIT |
 | event-listener-strategy | 0.5.4 | Apache-2.0 OR MIT |
 | fallible-iterator | 0.3.0 | MIT/Apache-2.0 |
 | fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 |
+| fast-float2 | 0.2.4 | MIT OR Apache-2.0 |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT |
 | fdeflate | 0.3.7 | MIT OR Apache-2.0 |
 | feed-rs | 3.0.0 | MIT |
@@ -354,6 +367,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | indexmap | 1.9.3 | Apache-2.0 OR MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | infer | 0.22.0 | MIT |
+| inout | 0.1.4 | MIT OR Apache-2.0 |
 | inout | 0.2.6 | MIT OR Apache-2.0 |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 |
 | is-docker | 0.2.0 | MIT |
@@ -401,11 +415,13 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | litemap | 0.8.3 | Unicode-3.0 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 |
 | log | 0.4.35 | MIT OR Apache-2.0 |
+| lopdf | 0.42.0 | MIT |
 | lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib |
 | lzma-rust2 | 0.25.0 | Apache-2.0 |
 | mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 |
 | markup5ever | 0.39.0 | MIT OR Apache-2.0 |
 | markup5ever | 0.40.0 | MIT OR Apache-2.0 |
+| md-5 | 0.10.6 | MIT OR Apache-2.0 |
 | mediatype | 0.23.0 | MIT |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 |
@@ -475,6 +491,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
 | pbkdf2 | 0.13.0 | MIT OR Apache-2.0 |
+| pdf-extract | 0.12.1 | MIT |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | phf | 0.13.1 | MIT |
 | phf | 0.14.0 | MIT |
@@ -495,8 +512,10 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | png | 0.18.1 | MIT OR Apache-2.0 |
 | polling | 3.11.0 | Apache-2.0 OR MIT |
 | pollster | 1.0.1 | Apache-2.0/MIT |
+| pom | 1.1.0 | MIT |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT |
 | portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT |
+| postscript | 0.14.1 | Apache-2.0/MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
 | ppmd-rust | 1.5.2 | CC0-1.0 OR MIT-0 |
@@ -519,6 +538,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | rand | 0.10.3 | MIT OR Apache-2.0 |
 | rand_core | 0.10.1 | MIT OR Apache-2.0 |
 | rand_pcg | 0.10.2 | MIT OR Apache-2.0 |
+| rangemap | 1.8.0 | MIT/Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | redox_syscall | 0.5.18 | MIT |
 | redox_users | 0.5.3 | MIT |
@@ -599,6 +619,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | string_cache | 0.9.0 | MIT OR Apache-2.0 |
 | string_cache_codegen | 0.11.2 | MIT OR Apache-2.0 |
 | string_cache_codegen | 0.6.1 | MIT OR Apache-2.0 |
+| stringprep | 0.1.5 | MIT/Apache-2.0 |
 | strsim | 0.11.1 | MIT |
 | subtle | 2.6.1 | BSD-3-Clause |
 | swift-rs | 1.0.9 | MIT OR Apache-2.0 |
@@ -666,11 +687,16 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | trash | 5.3.0 | MIT |
 | tray-icon | 0.25.1 | MIT OR Apache-2.0 |
 | try-lock | 0.2.5 | MIT |
+| ttf-parser | 0.25.1 | MIT OR Apache-2.0 |
+| type1-encoding-parser | 0.1.1 | MIT |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 |
 | typeid | 1.0.3 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 | uds_windows | 1.2.1 | MIT |
+| unicode-bidi | 0.3.18 | MIT OR Apache-2.0 |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| unicode-normalization | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| unicode-properties | 0.1.5 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
 | unicode-width | 0.2.3 | MIT OR Apache-2.0 |
 | untrusted | 0.9.0 | ISC |
@@ -715,6 +741,7 @@ Licenses: MIT OR Apache-2.0 (298), MIT (172), Apache-2.0 OR MIT (63), Zlib OR Ap
 | webview2-com | 0.39.1 | MIT |
 | webview2-com-macros | 0.8.1 | MIT |
 | webview2-com-sys | 0.39.1 | MIT |
+| weezl | 0.1.12 | MIT OR Apache-2.0 |
 | widestring | 1.2.1 | MIT OR Apache-2.0 |
 | winapi | 0.3.9 | MIT/Apache-2.0 |
 | winapi-i686-pc-windows-gnu | 0.4.0 | MIT/Apache-2.0 |

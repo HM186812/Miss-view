@@ -29,7 +29,8 @@ async fn caps(app: &AppHandle, state: &BrainState) -> Caps {
         return Caps { vision: Some(true), tools: Some(true) };
     }
     if super::agent_cli::is_subscription(&settings.provider) {
-        return Caps { vision: Some(false), tools: Some(true) };
+        // Pictures go through ACP (Antigravity), stream-json (Claude Code) or --image (Codex).
+        return Caps { vision: Some(true), tools: Some(true) };
     }
     if settings.provider != "ollama" {
         return Caps::default();

@@ -21,7 +21,9 @@ import "./chat.css";
 import "./log.css";
 import { ChatList } from "./ChatList";
 import { ReplyBubble, SentList } from "./ChatLog";
-import { loadImage, type Attached } from "./images";
+import { type Attached } from "./images";
+import { addDocs, defaultText, docBadge, MAX_DOCS, MAX_PICS, type AttachedDoc } from "./attach";
+import { useAttachments } from "./useAttachments";
 import { ModeButton, OverBudget } from "./ModeButton";
 import { baseName, newTurn, nextQueued, patchTurn, takeQueued, turnsFrom, type Turn } from "./turns";
 
@@ -70,39 +72,26 @@ export function ChatPanel(props: Props) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  /** Pictures waiting to be sent with the next message. */
-  const [pics, setPics] = useState<Attached[]>([]);
+  /** Pictures and files waiting to be sent with the next message. */
+  const attach = useAttachments(setNotice);
+  const { pics, setPics, docs, setDocs } = attach;
   /** She said High mode is needed for this message (the text to send again). */
   const [suggest, setSuggest] = useState<string | null>(null);
   /** Bumped after each reply so the mode button's spending is current. */
   const [replies, setReplies] = useState(0);
   /** Switching to High mode for `text` hit the monthly limit: ask first. */
   const [overBudget, setOverBudget] = useState<{ text: string; spent: string; limit: number } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
   /** Keys for new turns (saved ones are numbered from 1 when a chat loads). */
   const keyRef = useRef(1_000_000);
-  /** Pictures of queued messages, by turn key. */
-  const queuedPics = useRef(new Map<number, Attached[]>());
+  /** Pictures and files of queued messages, by turn key. */
+  const queuedFiles = useRef(new Map<number, { pics: Attached[]; docs: AttachedDoc[] }>());
   /** Seconds since the message was sent, while waiting for her. */
   const [elapsed, setElapsed] = useState(0);
   /** Latest turns and typed text, for the stop listener. */
   const live = useRef({ turns, input, steps });
   live.current = { turns, input, steps };
-
-  async function addPictures(files: Iterable<Blob>) {
-    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
-    if (!list.length) return;
-    try {
-      const loaded = await Promise.all(list.map(loadImage));
-      setPics((p) => [...p, ...loaded].slice(0, 4));
-      // Say up front if this model can't look at pictures.
-      if ((await brain.canSee()) === false) setNotice("model ນີ້ເບິ່ງຮູບບໍ່ໄດ້ 🖼️ ປ່ຽນເປັນ model ທີ່ເຫັນຮູບ (ເຊັ່ນ gemma3, Claude) ໃນການຕັ້ງຄ່າ");
-    } catch {
-      setNotice("ເປີດຮູບນີ້ບໍ່ໄດ້");
-    }
-  }
 
   function showChat(chat: OpenChat) {
     const loaded = turnsFrom(chat.lines);
@@ -171,11 +160,14 @@ export function ChatPanel(props: Props) {
     const off = listen("tool-stopped", () => {
       const r = takeQueued(live.current.turns, live.current.input);
       if (r.turns === live.current.turns) return;
-      const waitingPics = live.current.turns.flatMap((t) => (t.status === "queued" ? (queuedPics.current.get(t.key) ?? []) : []));
-      queuedPics.current.clear();
+      const waiting = live.current.turns.flatMap((t) => (t.status === "queued" ? [queuedFiles.current.get(t.key)] : []));
+      const waitingPics = waiting.flatMap((w) => w?.pics ?? []);
+      const waitingDocs = waiting.flatMap((w) => w?.docs ?? []);
+      queuedFiles.current.clear();
       setTurns(r.turns);
       setInput(r.input);
-      if (waitingPics.length) setPics((p) => [...p, ...waitingPics].slice(0, 4));
+      if (waitingPics.length) setPics((p) => [...p, ...waitingPics].slice(0, MAX_PICS));
+      if (waitingDocs.length) setDocs((d) => addDocs(d, waitingDocs).docs);
     });
     return () => {
       off.then((f) => f());
@@ -191,17 +183,17 @@ export function ChatPanel(props: Props) {
   }, [busy, turns]);
 
   /** Add a message to the chat; it is sent as soon as she is free. */
-  function enqueue(text: string, images: Attached[] = []) {
+  function enqueue(text: string, images: Attached[] = [], files: AttachedDoc[] = []) {
     const key = ++keyRef.current;
-    if (images.length) queuedPics.current.set(key, images);
-    setTurns((t) => [...t, newTurn(key, text, images.length)]);
+    if (images.length || files.length) queuedFiles.current.set(key, { pics: images, docs: files });
+    setTurns((t) => [...t, newTurn(key, text, images.length, files.map((f) => f.name))]);
   }
 
   async function answer(turn: Turn) {
     if (busyRef.current) return;
     busyRef.current = true;
-    const images = queuedPics.current.get(turn.key) ?? [];
-    queuedPics.current.delete(turn.key);
+    const { pics: images, docs: files } = queuedFiles.current.get(turn.key) ?? { pics: [], docs: [] };
+    queuedFiles.current.delete(turn.key);
     onSendStart();
     setNotice(null);
     setSuggest(null);
@@ -219,7 +211,12 @@ export function ChatPanel(props: Props) {
       setStreaming((s) => s + payload);
     });
     try {
-      const reply = await brain.send(turn.user, localTimeString(), images.map(({ media_type, base64 }) => ({ media_type, base64 })));
+      const reply = await brain.send(
+        turn.user,
+        localTimeString(),
+        images.map(({ media_type, base64 }) => ({ media_type, base64 })),
+        files.map((f) => f.path),
+      );
       const text = [reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…";
       const { steps: done, works, secs } = reply.extra;
       setTurns((t) => patchTurn(t, turn.key, { status: "done", reply: text, steps: done, works, secs }));
@@ -233,6 +230,7 @@ export function ChatPanel(props: Props) {
       setTurns((t) => patchTurn(t, turn.key, { status: "failed", reply: errorText(err), steps: tried }));
       setInput((i) => i || turn.user);
       if (images.length) setPics((p) => (p.length ? p : images));
+      if (files.length) setDocs((d) => (d.length ? d : files));
       if (needsSettings(err)) window.setTimeout(onOpenSettings, 1800);
     } finally {
       unlisten();
@@ -244,7 +242,7 @@ export function ChatPanel(props: Props) {
   }
 
   function unqueue(key: number) {
-    queuedPics.current.delete(key);
+    queuedFiles.current.delete(key);
     setTurns((t) => t.filter((x) => x.key !== key || x.status !== "queued"));
   }
 
@@ -283,10 +281,11 @@ export function ChatPanel(props: Props) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const typed = input.trim();
-    if (!typed && !pics.length) return;
-    // A picture alone still needs words for the model.
-    const text = typed || "ເບິ່ງຮູບນີ້ແດ່";
+    if (!typed && !pics.length && !docs.length) return;
+    // A picture or file alone still needs words for the model.
+    const text = typed || defaultText(pics.length, docs.length);
     const images = pics;
+    const files = docs;
 
     switch (text) {
       case "/settings":
@@ -311,8 +310,8 @@ export function ChatPanel(props: Props) {
         return;
     }
     setInput("");
-    setPics([]);
-    enqueue(text, images);
+    attach.clear();
+    enqueue(text, images, files);
   }
 
   const listening =
@@ -320,7 +319,7 @@ export function ChatPanel(props: Props) {
   const bubble = listening ?? notice;
   const waiting = turns.filter((t) => t.status === "queued").length;
   return (
-    <div className="chat" data-hit>
+    <div className={`chat ${attach.dragging ? "dropping" : ""}`} data-hit>
       {showChats && (
         <ChatList
           current={chatId}
@@ -369,6 +368,20 @@ export function ChatPanel(props: Props) {
           ))}
         </ul>
       )}
+      {docs.length > 0 && (
+        <ul className="chat-docs" aria-label="ໄຟລ໌ທີ່ຈະສົ່ງ">
+          {docs.map((d) => (
+            <li key={d.path} title={d.path}>
+              <span className="chat-doc-badge">{docBadge(d.name)}</span>
+              <span className="chat-doc-name">{d.name}</span>
+              <button type="button" onClick={() => setDocs((all) => all.filter((x) => x.path !== d.path))} aria-label={`ເອົາ ${d.name} ອອກ`}>
+                <Glyph name="close" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {attach.dragging && <div className="chat-drop">ປ່ອຍໄຟລ໌ ຫຼື ຮູບໃສ່ນີ້ ເພື່ອສົ່ງໃຫ້ Viwe</div>}
       <form className="chat-row" onSubmit={submit}>
         <textarea
           ref={inputRef}
@@ -390,33 +403,22 @@ export function ChatPanel(props: Props) {
               .filter((f): f is File => !!f);
             if (files.length) {
               e.preventDefault();
-              addPictures(files);
+              attach.addPictures(files);
             }
           }}
-          placeholder={pics.length ? "ຖາມກ່ຽວກັບຮູບ…" : busy ? "ພິມຕໍ່ໄດ້ເລີຍ, ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ…" : "ລົມກັບ Miss Viwe…"}
+          placeholder={docs.length ? "ຖາມກ່ຽວກັບໄຟລ໌…" : pics.length ? "ຖາມກ່ຽວກັບຮູບ…" : busy ? "ພິມຕໍ່ໄດ້ເລີຍ, ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ…" : "ລົມກັບ Miss Viwe…"}
         />
         <div className="chat-tools">
           <ModeButton refresh={replies} disabled={busy} />
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files) addPictures(e.target.files);
-              e.target.value = "";
-            }}
-          />
           <button
             type="button"
             className="chat-btn"
-            disabled={pics.length >= 4}
-            onClick={() => fileRef.current?.click()}
-            aria-label="ແນບຮູບ"
-            title="ແນບຮູບ (ຫຼື ວາງຮູບດ້ວຍ Ctrl+V)"
+            disabled={pics.length >= MAX_PICS && docs.length >= MAX_DOCS}
+            onClick={() => attach.pick()}
+            aria-label="ແນບໄຟລ໌ ຫຼື ຮູບ"
+            title="ແນບຮູບ ຫຼື ເອກະສານ: PDF, Word, Excel, PowerPoint, ໄຟລ໌ຂໍ້ຄວາມ (ລາກມາວາງ ຫຼື ວາງຮູບດ້ວຍ Ctrl+V ກໍໄດ້)"
           >
-            <Glyph name="image" />
+            <Glyph name="attach" />
           </button>
           <button
             type="button"

@@ -6,7 +6,7 @@ Miss Viwe has no account, no server of its own, no analytics and no telemetry. I
 
 | Where | When | What is sent |
 |---|---|---|
-| **The AI provider you pick** (Anthropic, OpenAI, Google Gemini, Nous Portal, OpenRouter, NVIDIA, or a custom server) | Every message | Your message, the last 20 messages, the conversation summary, your `memories.md` and `personality.md`, the local time, and the names of open apps (only if "share open apps" is on). When you allow a tool: its result, e.g. a screenshot, a window's text, a file's text, news headlines. |
+| **The AI provider you pick** (Anthropic, OpenAI, Google Gemini, Nous Portal, OpenRouter, NVIDIA, or a custom server) | Every message | Your message, the last 20 messages, the conversation summary, your `memories.md` and `personality.md`, the local time, and the names of open apps (only if "share open apps" is on). Pictures and files you attach to a message (a document goes as its text). When you allow a tool: its result, e.g. a screenshot, a window's text, a file's text, news headlines. |
 | **Your monthly plan, through its own CLI** (Claude Code, Codex) | Every message, if you pick one of these | The same text as above, handed to the CLI on your computer, which sends it to Anthropic or OpenAI under that account's terms. The CLI runs with its own tools switched off, in an empty temporary folder that is deleted afterwards. |
 | Nothing (local AI) | If you pick **Ollama** or **LM Studio** | Everything stays on your computer. |
 | **ElevenLabs** | Only if you turn on ElevenLabs voices | The text she speaks. |
@@ -26,7 +26,7 @@ All on your computer:
 
 | What | Where |
 |---|---|
-| Saved chats (messages, a summary per chat, and for each reply the tool steps and the paths of files she wrote), token usage | `%APPDATA%\com.missviwe.app\memory.db` |
+| Saved chats (messages, the paths of files you attached (not their content), a summary per chat, and for each reply the tool steps and the paths of files she wrote), token usage | `%APPDATA%\com.missviwe.app\memory.db` |
 | What she remembers about you | `%APPDATA%\com.missviwe.app\memories.md` |
 | Her personality | `%APPDATA%\com.missviwe.app\personality.md` |
 | Settings, tool permissions, news feeds | `%APPDATA%\com.missviwe.app\settings.json` |

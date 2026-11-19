@@ -231,6 +231,79 @@
   cursor: pointer;
 }
 
+/* Documents waiting to be sent: a chip per file (type, name, remove). */
+.chat-docs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chat-docs li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 4px 0 4px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line-strong);
+  border-radius: 8px;
+  box-sizing: border-box;
+  color: var(--c-text);
+  font-size: 12px;
+}
+.chat-doc-badge {
+  flex: none;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--c-raise);
+  color: var(--c-silver);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.chat-doc-name {
+  min-width: 0;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-docs button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--c-silver);
+  cursor: pointer;
+}
+.chat-docs button:hover {
+  background: var(--c-raise);
+  color: var(--c-text);
+}
+
+/* Files dragged over the chat: say where to let go. */
+.chat.dropping .chat-row {
+  border-color: var(--c-text);
+  border-style: dashed;
+}
+.chat-drop {
+  padding: 10px 12px;
+  border: 1px dashed var(--c-line-strong);
+  border-radius: 12px;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-size: 13px;
+  text-align: center;
+}
+
 /* Mode switch: green dot = Normal (budget), red dot = High (costs more). */
 .chat-btn.mode-btn {
   width: auto;

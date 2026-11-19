@@ -10,6 +10,8 @@ export interface Turn {
   status: "queued" | "answering" | "done" | "failed";
   /** Pictures sent with it. */
   pics: number;
+  /** Names of the files attached to it. */
+  files: string[];
   /** Tool steps she took for it, and the files she made. */
   steps: SavedStep[];
   works: SavedWork[];
@@ -18,8 +20,8 @@ export interface Turn {
 }
 
 /** A new message, waiting its turn. */
-export function newTurn(key: number, user: string, pics = 0): Turn {
-  return { key, user, reply: "", status: "queued", pics, steps: [], works: [], secs: 0 };
+export function newTurn(key: number, user: string, pics = 0, files: string[] = []): Turn {
+  return { key, user, reply: "", status: "queued", pics, files, steps: [], works: [], secs: 0 };
 }
 
 /** The file name at the end of a path. */
@@ -29,14 +31,31 @@ export function baseName(path: string): string {
 
 /** History saves "(sent N picture(s))" under a message that had pictures. */
 const PICS_NOTE = /\s*\(sent (\d+) picture\(s\)\)\s*$/;
+/** ...and before that "(attached file(s): path; path)" when files were attached. */
+const FILES_NOTE = /\s*\(attached file\(s\): ([^\n]*)\)\s*$/;
+
+/** A saved user message: the words, how many pictures, which files (names). */
+export function splitUserLine(text: string): { user: string; pics: number; files: string[] } {
+  let user = text;
+  let pics = 0;
+  const p = PICS_NOTE.exec(user);
+  if (p) {
+    pics = Number(p[1]);
+    user = user.slice(0, p.index);
+  }
+  const f = FILES_NOTE.exec(user);
+  const files = f ? f[1].split("; ").filter(Boolean).map(baseName) : [];
+  if (f) user = user.slice(0, f.index);
+  return { user, pics, files };
+}
 
 /** A saved chat's messages as turns: each user message with the replies after it. */
 export function turnsFrom(lines: ChatLine[], firstKey = 1): Turn[] {
   const turns: Turn[] = [];
   for (const line of lines) {
     if (line.role === "user") {
-      const m = PICS_NOTE.exec(line.text);
-      const t = newTurn(firstKey + turns.length, m ? line.text.slice(0, m.index) : line.text, m ? Number(m[1]) : 0);
+      const { user, pics, files } = splitUserLine(line.text);
+      const t = newTurn(firstKey + turns.length, user, pics, files);
       turns.push({ ...t, status: "done" });
     } else if (turns.length) {
       const t = turns[turns.length - 1];

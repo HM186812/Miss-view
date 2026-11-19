@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseName, chatWhen, newTurn, nextQueued, patchTurn, takeQueued, turnsFrom, type Turn } from "./turns";
+import { baseName, chatWhen, newTurn, nextQueued, patchTurn, splitUserLine, takeQueued, turnsFrom, type Turn } from "./turns";
 
 const t = (key: number, status: Turn["status"]): Turn => ({ ...newTurn(key, `m${key}`), status });
 
@@ -43,6 +43,17 @@ describe("turnsFrom", () => {
     const [t] = turnsFrom([{ role: "user", text: "ນີ້ແມ່ນຫຍັງ\n\n(sent 2 picture(s))" }]);
     expect(t.user).toBe("ນີ້ແມ່ນຫຍັງ");
     expect(t.pics).toBe(2);
+    expect(t.files).toEqual([]);
+  });
+
+  it("turns the saved file note into file names (with pictures after it)", () => {
+    const [t] = turnsFrom([
+      { role: "user", text: "ສະຫຼຸບໃຫ້ແດ່\n\n(attached file(s): C:\\Docs\\ລາຄາ.xlsx; D:\\a b\\report.pdf)\n\n(sent 1 picture(s))" },
+    ]);
+    expect(t.user).toBe("ສະຫຼຸບໃຫ້ແດ່");
+    expect(t.files).toEqual(["ລາຄາ.xlsx", "report.pdf"]);
+    expect(t.pics).toBe(1);
+    expect(splitUserLine("(attached file(s) is just words")).toEqual({ user: "(attached file(s) is just words", pics: 0, files: [] });
   });
 });
 

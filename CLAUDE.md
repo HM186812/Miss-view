@@ -39,7 +39,7 @@ src/
   App.tsx, App.css     character window: wires everything together
   character/           sprites, state machine (states.ts), movement (useCompanion.ts), menus
   desktop/             where she can sit: window edges, desktop icons, taskbar buttons, drops
-  chat/                chat panel (reply bubble with steps + files, side menus: saved chats, sent messages; send queue), voice panel, image attach
+  chat/                chat panel (reply bubble with steps + files, side menus: saved chats, sent messages; send queue), voice panel, attachments (pictures + documents: 📎, drop, paste)
   voice/               push-to-talk + call mode UI (CallBar)
   tools/               tool permission panel, approval card
   media/               now-playing bar and player window
