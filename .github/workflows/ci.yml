@@ -54,7 +54,9 @@ jobs:
         run: |
           $lib = Get-ChildItem target/sherpa-onnx-prebuilt -Recurse -Filter sherpa-onnx-c-api.lib -ErrorAction SilentlyContinue
           if (-not $lib) {
-            Write-Host "sherpa-onnx-c-api.lib missing from the cache: rebuilding sherpa-onnx-sys"
+            # The build script skips the download when the lib folder exists, even empty.
+            Write-Host "sherpa-onnx-c-api.lib missing from the cache: downloading it again"
+            Remove-Item target/sherpa-onnx-prebuilt -Recurse -Force -ErrorAction SilentlyContinue
             cargo clean -p sherpa-onnx-sys
           }
 
