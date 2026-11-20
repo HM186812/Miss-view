@@ -27,8 +27,8 @@ export const SUBSCRIPTION_PRESETS: Preset[] = [
     label: "Google Antigravity (CLI)",
     baseUrl: "local://antigravity",
     needsKey: false,
-    defaultModel: "gemini-pro-orchestrator-g1-pro",
-    modelHint: "gemini-pro-orchestrator-g1-pro, gemini-4-argon-high, gemini-3.8-flash-high",
+    defaultModel: "gemini-pro-orchestrator-neon",
+    modelHint: "gemini-pro-orchestrator-neon, gemini-4-neon-high, gemini-4-argon-high, gemini-3.8-flash-high",
     group: "subscription",
   },
   {
