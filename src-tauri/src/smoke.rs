@@ -173,6 +173,7 @@ pub async fn run(app: &AppHandle) -> i32 {
     record("news", check_news());
     record("voice models", check_voice_models());
     record("screen", check_screen());
+    record("team (mock)", crate::smoke_team::check_team(app).await);
     let total = lines.len();
     let summary = if failed == 0 { format!("SMOKE TEST: PASS ({total}/{total})") } else { format!("SMOKE TEST: FAIL ({failed} of {total} failed)") };
     println!("{summary}");

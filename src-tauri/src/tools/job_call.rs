@@ -170,11 +170,22 @@ pub enum SaveError {
     Failed(String),
 }
 
-/// Save a finished job as a note, after asking (save_note's own mode).
-pub async fn save(app: &AppHandle, who: &str, section: &str, title: &str, content: &str, cancel: &AtomicBool) -> Result<PathBuf, SaveError> {
+/// Save a finished job as a note, after asking (save_note's own mode). A
+/// whole web page in it (`page`) is also saved as its own .html file in the
+/// documents folder, under the same card. Returns the file to show first.
+pub async fn save(
+    app: &AppHandle,
+    who: &str,
+    section: &str,
+    title: &str,
+    content: &str,
+    page: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, SaveError> {
     let t = app.state::<ToolState>();
     let tool = catalog::find("save_note").ok_or_else(|| SaveError::Failed("save_note is missing".into()))?;
-    let input = json!({ "section": section, "title": title, "content": content });
+    let page_name = page.map(|_| format!("{}.html", notes::safe_name(title)));
+    let input = json!({ "section": section, "title": title, "content": content, "page_file": page_name });
     let decision = match permit(app, who, tool, &input, card_summary("save_note", &input), None, cancel).await {
         Ok(d) => d,
         Err(Refusal::Cancelled) => return Err(SaveError::Cancelled),
@@ -188,7 +199,34 @@ pub async fn save(app: &AppHandle, who: &str, section: &str, title: &str, conten
     let path = notes::save(&root, section, title, content, &local_time).map_err(SaveError::Failed)?;
     t.log(json!({ "time": now(), "by": who, "tool": "save_note", "args": { "section": section, "title": title }, "decision": decision, "ok": true, "result": path.display().to_string() }));
     crate::docs::wrote_by_team(app, &path);
-    Ok(path)
+    let (Some(page), Some(name)) = (page, page_name) else { return Ok(path) };
+    let app_data = app.path().app_data_dir().map_err(|e| SaveError::Failed(e.to_string()))?;
+    let file = free_name(&root.join(notes::DOCS_FOLDER), &name);
+    match super::files::write_file(&file, page, false, &app_data) {
+        Ok(_) => {
+            t.log(json!({ "time": now(), "by": who, "tool": "write_file", "args": { "path": file.display().to_string() }, "decision": decision, "ok": true }));
+            crate::docs::wrote_by_team(app, &file);
+            Ok(file)
+        }
+        // The note holds the page too: report it, keep the note.
+        Err(e) => {
+            t.log(json!({ "time": now(), "by": who, "tool": "write_file", "args": { "path": file.display().to_string() }, "decision": decision, "ok": false, "error": e }));
+            Ok(path)
+        }
+    }
+}
+
+/// `name` in `dir`, or "name (2).ext", "name (3).ext"… if taken (never overwrites).
+pub fn free_name(dir: &std::path::Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let (stem, ext) = name.rsplit_once('.').map_or((name, ""), |(s, e)| (s, e));
+    (2..1000)
+        .map(|n| dir.join(if ext.is_empty() { format!("{stem} ({n})") } else { format!("{stem} ({n}).{ext}") }))
+        .find(|p| !p.exists())
+        .unwrap_or(first)
 }
 
 /// The user's setting for this tool, and a card when it says "ask".
@@ -252,7 +290,11 @@ fn card_summary(tool: &str, input: &Value) -> String {
     let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
     let folder = notes::SECTIONS.iter().find(|(k, _)| *k == s("section")).map_or(s("section"), |(_, f)| *f);
     let start: String = s("content").lines().filter(|l| !l.trim().is_empty()).take(3).collect::<Vec<_>>().join(" · ");
-    format!("“{}” → Documents\\Miss Viwe\\{folder} · {}", s("title"), exec::truncate(&start, 140))
+    let page = match s("page_file") {
+        "" => String::new(),
+        name => format!(" + {name} → Documents\\Miss Viwe\\{}", notes::DOCS_FOLDER),
+    };
+    format!("“{}” → Documents\\Miss Viwe\\{folder}{page} · {}", s("title"), exec::truncate(&start, 140))
 }
 
 impl ToolState {
@@ -311,5 +353,17 @@ mod tests {
         let s = card_summary("save_note", &json!({ "section": "creative", "title": "ລົດຄັນສຸດທ້າຍ", "content": "# ລົດຄັນສຸດທ້າຍ\n\nLogline: ..." }));
         assert!(s.contains("ລົດຄັນສຸດທ້າຍ") && s.contains("ງານສ້າງສັນ") && s.contains("Logline"), "{s}");
         assert!(card_summary("fetch_url", &json!({ "url": "https://example.com" })).contains("https://example.com"));
+        let with_page = card_summary("save_note", &json!({ "section": "documents", "title": "ແຜນ", "content": "x", "page_file": "ແຜນ.html" }));
+        assert!(with_page.contains("+ ແຜນ.html") && with_page.contains("ເອກະສານ"), "{with_page}");
+    }
+
+    #[test]
+    fn a_taken_name_gets_a_number() {
+        let d = super::project::tempdir::Dir::new("names");
+        assert_eq!(free_name(d.path(), "ແຜນ.html"), d.path().join("ແຜນ.html"));
+        std::fs::write(d.path().join("ແຜນ.html"), "a").unwrap();
+        assert_eq!(free_name(d.path(), "ແຜນ.html"), d.path().join("ແຜນ (2).html"));
+        std::fs::write(d.path().join("ແຜນ (2).html"), "b").unwrap();
+        assert_eq!(free_name(d.path(), "ແຜນ.html"), d.path().join("ແຜນ (3).html"));
     }
 }

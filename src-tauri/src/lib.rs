@@ -6,6 +6,7 @@ mod news;
 mod perches;
 mod settings;
 mod smoke;
+mod smoke_team;
 mod skills;
 mod tools;
 mod voice;

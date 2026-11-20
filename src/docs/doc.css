@@ -243,6 +243,18 @@ html.doc-window :focus-visible {
   background: #fffdf8;
 }
 
+/* A drawing inside a note: the picture, then "copy for Figma". */
+.doc-figure {
+  margin: 16px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.doc-figure .doc-svg {
+  max-height: 480px;
+}
+
 /* ---------- Empty ---------- */
 .doc-empty {
   height: 100%;

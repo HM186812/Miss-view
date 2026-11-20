@@ -344,3 +344,43 @@ fn old_tool_results_are_shortened_new_ones_kept() {
     assert_eq!(msgs[4].results[0].text, long);
     assert_eq!(msgs[0].content, "brief");
 }
+
+/// Does Miss Viwe hand making-work to her team instead of driving apps? Real plan CLI, one request per message:
+/// $env:CLI="antigravity"; cargo test --lib real_viwe_routes_to_team -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_viwe_routes_to_team() {
+    use crate::brain::agent_cli::Kind;
+    let kind = Kind::from_id(&std::env::var("CLI").unwrap_or_else(|_| "antigravity".into())).expect("CLI id");
+    let model = std::env::var("MODEL").unwrap_or_else(|_| "default".into());
+    let brain = crate::brain::subscription::SubscriptionProvider::new(kind, model);
+    let tools: Vec<ToolSpec> = crate::tools::catalog::TOOLS
+        .iter()
+        .filter(|t| !crate::tools::catalog::TEAM_ONLY.contains(&t.name))
+        .map(crate::tools::catalog::Tool::spec)
+        .collect();
+    let cases = [
+        ("viwe ໄປອອກແບບລະບົບ animation ໃນ figma ໃຫ້ແນ່", Some("dispatch_agent")),
+        ("ສ້າງ flowchart ງ່າຍໆໃນ figma ໃຫ້ເບິ່ງແນ່", Some("dispatch_agent")),
+        ("ຂຽນເອກະສານແຜນລະບົບ multi-agent ເປັນ html ໃຫ້ແນ່", Some("dispatch_agent")),
+        ("ເປີດ youtube ໃຫ້ແນ່", Some("open_website")),
+    ];
+    let mut wrong = Vec::new();
+    for (said, want) in cases {
+        let req = ChatRequest {
+            system_stable: crate::brain::prompt::stable(crate::brain::personality::DEFAULT),
+            system_memory: String::new(),
+            messages: vec![Msg::new(Role::User, crate::brain::prompt::user_turn(said, "Friday 20 November at 17:00", &[]))],
+            max_tokens: 2_000,
+            tools: tools.clone(),
+        };
+        let reply = tauri::async_runtime::block_on(brain.chat(req, &|_| {})).expect("reply");
+        let first = reply.calls.first().map(|c| c.name.clone());
+        let args = reply.calls.first().and_then(|c| c.input.clone().ok()).map(|v| v.to_string()).unwrap_or_default();
+        println!("{said}\n  → {first:?} {}\n", crate::tools::exec::truncate(&args, 300));
+        if first.as_deref() != want {
+            wrong.push(format!("{said}: {first:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

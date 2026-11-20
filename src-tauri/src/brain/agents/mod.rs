@@ -100,8 +100,10 @@ impl Agent {
                 Prefer Rust, TypeScript/JavaScript, HTML/CSS. Put each file in its own ``` block named by its path. \
                 Never include API keys or passwords; never write code that deletes files or changes system settings unless the brief asks and says why.",
             Agent::Design => "Describe layout, hierarchy, colours, type and spacing precisely. \
-                When a drawing helps, include it as one valid SVG in a ```svg block, with each part in a named <g id=\"Layer-...\"> group so it imports into Figma as layers. \
-                Make it readable in light and dark.",
+                For anything visual (a flowchart, diagram, screen layout, icon, animation storyboard), include the drawing itself as one complete, valid SVG \
+                in a ```svg block: the user pastes it into Figma with Ctrl+V, so give it a viewBox and width/height, put each part in a named <g id=\"Layer-...\"> group, \
+                write labels as <text> (font-family \"Noto Sans Lao, sans-serif\"), and use no scripts, external images or external fonts. \
+                For animation, draw the key frames side by side and list timing and easing under the drawing. Make it readable in light and dark.",
             Agent::Creative => "Think up a fresh idea first, then build it with care: for a screenplay, a logline, characters with wants and flaws, \
                 then an outline by acts or scenes; for a novel or song, a voice that fits and lines that read well aloud. \
                 Write Lao that sounds natural, not translated.",
@@ -212,6 +214,28 @@ pub struct JobView {
     pub started: u64,
 }
 
+/// A whole web page in the work (exactly one ```html block that is a full
+/// document): saved as its own .html file too, so it opens in the browser.
+pub fn web_page_in(draft: &str) -> Option<String> {
+    let mut pages = Vec::new();
+    let mut rest = draft;
+    while let Some(start) = rest.find("```html") {
+        let body = &rest[start + 7..];
+        let body = body.split_once('\n').map_or("", |(_, b)| b);
+        let Some(end) = body.find("\n```") else { break };
+        pages.push(body[..end].trim().to_string());
+        rest = &body[end + 4..];
+    }
+    let whole = |p: &String| {
+        let l = p.to_lowercase();
+        (l.starts_with("<!doctype html") || l.starts_with("<html")) && l.contains("</html>")
+    };
+    match pages.as_slice() {
+        [one] if whole(one) => Some(one.clone()),
+        _ => None,
+    }
+}
+
 /// The note saved for a finished job: the work, then any critic notes left open.
 /// (The note gets the job's title as its heading, so the draft's own # line goes.)
 pub fn note_content(agent: Agent, outcome: &pipeline::Outcome) -> String {
@@ -280,6 +304,16 @@ mod tests {
         assert!(n.starts_with("ເນື້ອຫາ") && !n.contains("ຂໍ້ສັງເກດ") && n.contains("agent-creative"), "{n}");
         let open = pipeline::Outcome { problems_left: vec!["ຈຸດຈົບອ່ອນ".into()], fixes: 2, ..clean };
         assert!(note_content(Agent::Creative, &open).contains("> - ຈຸດຈົບອ່ອນ"));
+    }
+
+    #[test]
+    fn a_whole_web_page_is_found_once() {
+        let page = "<!DOCTYPE html>\n<html lang=\"lo\"><body><h1>ແຜນ</h1></body></html>";
+        let draft = format!("# ແຜນ multi-agent\n\nເປີດໄຟລ໌ນີ້ໃນ browser:\n\n```html\n{page}\n```\n\nໝາຍເຫດ: ໃຊ້ CSS ໃນໄຟລ໌ດຽວ.");
+        assert_eq!(web_page_in(&draft).as_deref(), Some(page));
+        assert_eq!(web_page_in("```html\n<div>part</div>\n```"), None, "a fragment is not a page");
+        assert_eq!(web_page_in(&format!("{draft}\n\n```html\n{page}\n```")), None, "two pages: keep the note only");
+        assert_eq!(web_page_in("no code here"), None);
     }
 
     #[test]

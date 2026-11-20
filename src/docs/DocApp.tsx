@@ -6,10 +6,55 @@ import remarkGfm from "remark-gfm";
 import "@fontsource/noto-sans-lao/400.css";
 import "@fontsource/noto-sans-lao/600.css";
 import "@fontsource/noto-sans-lao/700.css";
-import { docs, folderOf, safeLink, svgSrc, type DocView } from "./docs";
+import { docs, folderOf, isSvg, safeLink, svgsIn, svgSrc, type DocView } from "./docs";
 import "./doc.css";
 
-/** Markdown is data: links open in the browser, pictures from the web never load. */
+/** Put an SVG on the clipboard: pasted into Figma (Ctrl+V) it becomes editable layers. */
+function copyForFigma(svg: string): Promise<void> {
+  return navigator.clipboard.writeText(svg);
+}
+
+/** The text inside a code block (hast nodes from react-markdown). */
+type HastNode = { type: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: HastNode[] };
+function textOf(node: HastNode | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(textOf).join("");
+}
+
+/** Markdown is data: links open in the browser, pictures from the web never load;
+ *  a ```svg block shows as the drawing, with a button to copy it for Figma. */
+function markdownParts(onCopied: (message: string) => void): Components {
+  return {
+    ...MD,
+    pre: ({ node, children }) => {
+      const code = (node?.children?.[0] as HastNode | undefined) ?? undefined;
+      const cls = code?.properties?.className;
+      const svg = Array.isArray(cls) && cls.includes("language-svg") ? textOf(code).trim() : "";
+      if (!isSvg(svg)) return <pre>{children}</pre>;
+      return (
+        <figure className="doc-figure">
+          <img className="doc-svg" src={svgSrc(svg)} alt="SVG" />
+          <figcaption>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() =>
+                copyForFigma(svg).then(
+                  () => onCopied("ກັອບປີ້ແລ້ວ ✓ ເປີດ Figma ແລ້ວກົດ Ctrl+V: ຈະໄດ້ເປັນ layer ທີ່ແກ້ໄດ້"),
+                  (e) => onCopied(String(e)),
+                )
+              }
+            >
+              ກັອບປີ້ໄປ Figma
+            </button>
+          </figcaption>
+        </figure>
+      );
+    },
+  };
+}
+
 const MD: Components = {
   a: ({ href, children }) => {
     const url = safeLink(href);
@@ -76,6 +121,7 @@ export function DocApp() {
     );
   }
 
+  const drawings = svgsIn(doc);
   return (
     <main className="doc">
       <header className="doc-head">
@@ -95,6 +141,16 @@ export function DocApp() {
               ))}
             </select>
           )}
+          {drawings.length > 0 && (
+            <button
+              type="button"
+              className="secondary"
+              title="ກັອບປີ້ຮູບແຕ້ມ (SVG) ແລ້ວກົດ Ctrl+V ໃນ Figma"
+              onClick={() => act(() => copyForFigma(drawings[0]), "ກັອບປີ້ແລ້ວ ✓ ເປີດ Figma ແລ້ວກົດ Ctrl+V: ຈະໄດ້ເປັນ layer ທີ່ແກ້ໄດ້")}
+            >
+              ກັອບປີ້ໄປ Figma{drawings.length > 1 ? " (ຮູບທີ 1)" : ""}
+            </button>
+          )}
           <button type="button" className="secondary" onClick={() => act(() => navigator.clipboard.writeText(doc.content), "ສຳເນົາແລ້ວ ✓")}>
             ສຳເນົາ
           </button>
@@ -113,7 +169,7 @@ export function DocApp() {
       )}
       <article className={`doc-body ${doc.kind}`}>
         {doc.kind === "markdown" ? (
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD}>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownParts(setStatus)}>
             {doc.content}
           </ReactMarkdown>
         ) : doc.kind === "svg" ? (

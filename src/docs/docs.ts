@@ -52,6 +52,24 @@ export function svgSrc(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+/** The SVG drawings in a document: the file itself, or a note's ```svg blocks
+ *  (else a bare <svg>…</svg>). Pasted into Figma (Ctrl+V) they become layers. */
+export function svgsIn(doc: Pick<DocView, "kind" | "content">): string[] {
+  if (doc.kind === "svg") return [doc.content.trim()];
+  if (doc.kind !== "markdown") return [];
+  const blocks = [...doc.content.matchAll(/```svg[^\n]*\n([\s\S]*?)```/g)].map((m) => m[1].trim()).filter(isSvg);
+  if (blocks.length) return blocks;
+  const a = doc.content.indexOf("<svg");
+  const b = doc.content.lastIndexOf("</svg>");
+  return a >= 0 && b > a ? [doc.content.slice(a, b + 6)] : [];
+}
+
+/** Looks like a whole SVG drawing. */
+export function isSvg(text: string): boolean {
+  const t = text.trim();
+  return /^(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(t) && /<\/svg>\s*$/i.test(t);
+}
+
 /** The folder part of a path, for the header. */
 export function folderOf(path: string): string {
   const i = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));

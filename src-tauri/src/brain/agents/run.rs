@@ -91,17 +91,8 @@ pub fn dispatch(app: &AppHandle, input: &Value) -> Result<String, String> {
     if key.is_none() && mode::needs_key(&settings.provider) {
         return Err("the brain has no API key".into());
     }
-    let st = app.state::<AgentState>();
-    if st.open_jobs() >= MAX_OPEN {
-        return Err(format!("your team already has {MAX_OPEN} jobs open; wait for some to finish"));
-    }
-    let id = st.next.fetch_add(1, Ordering::SeqCst);
-    let cancel = Arc::new(AtomicBool::new(false));
-    st.cancels.lock().unwrap().insert(id, cancel.clone());
-    st.jobs.lock().unwrap().push(JobView { id, agent, label: agent.label(), title: title.clone(), section: section.clone(), stage: Stage::Queued, started: unix_now() });
-    let _ = app.emit("agent-jobs", st.list());
-    let waiting = st.open_jobs() > MAX_RUNNING;
-    tauri::async_runtime::spawn(run_job(app.clone(), id, agent, Job { title: title.clone(), brief, section, project }, settings, key, cancel));
+    let id = start(app, agent, Job { title: title.clone(), brief, section, project }, settings, key)?;
+    let waiting = app.state::<AgentState>().open_jobs() > MAX_RUNNING;
     Ok(format!(
         "Job {id} started: agent-{} is working on “{title}” in the background{}. agent-devil checks it, then the user is asked before it is saved. \
          Tell the user in one short sentence; you'll see progress with agent_jobs.",
@@ -110,12 +101,45 @@ pub fn dispatch(app: &AppHandle, input: &Value) -> Result<String, String> {
     ))
 }
 
-struct Job {
-    title: String,
-    brief: String,
-    section: String,
+pub struct Job {
+    pub title: String,
+    pub brief: String,
+    pub section: String,
     /// agent-test: the project folder.
-    project: Option<std::path::PathBuf>,
+    pub project: Option<std::path::PathBuf>,
+}
+
+/// Queue a job on `settings`' brain and start it in the background; returns its id.
+pub fn start(app: &AppHandle, agent: Agent, job: Job, settings: Settings, key: Option<String>) -> Result<u64, String> {
+    let st = app.state::<AgentState>();
+    if st.open_jobs() >= MAX_OPEN {
+        return Err(format!("your team already has {MAX_OPEN} jobs open; wait for some to finish"));
+    }
+    let id = st.next.fetch_add(1, Ordering::SeqCst);
+    let cancel = Arc::new(AtomicBool::new(false));
+    st.cancels.lock().unwrap().insert(id, cancel.clone());
+    st.jobs.lock().unwrap().push(JobView {
+        id,
+        agent,
+        label: agent.label(),
+        title: job.title.clone(),
+        section: job.section.clone(),
+        stage: Stage::Queued,
+        started: unix_now(),
+    });
+    let _ = app.emit("agent-jobs", st.list());
+    tauri::async_runtime::spawn(run_job(app.clone(), id, agent, job, settings, key, cancel));
+    Ok(id)
+}
+
+/// Where job `id` is now.
+pub fn stage_of(app: &AppHandle, id: u64) -> Option<Stage> {
+    app.state::<AgentState>().list().into_iter().find(|j| j.id == id).map(|j| j.stage)
+}
+
+/// Cancel one job (the jobs bar's ✕, or the smoke test).
+pub fn cancel_job(app: &AppHandle, id: u64) {
+    cancel(app, &app.state::<AgentState>(), id);
 }
 
 async fn run_job(app: AppHandle, id: u64, agent: Agent, job: Job, settings: Settings, key: Option<String>, cancel: Arc<AtomicBool>) {
@@ -157,7 +181,9 @@ async fn work(app: &AppHandle, id: u64, agent: Agent, job: &Job, settings: &Sett
         Ok(outcome) => {
             set_stage(app, id, Stage::Saving);
             let content = note_content(agent, &outcome);
-            match job_call::save(app, agent.label(), &job.section, &job.title, &content, cancel).await {
+            // A whole web page (dev, design) is also saved as .html, to open in the browser.
+            let page = matches!(agent, Agent::Dev | Agent::Design).then(|| super::web_page_in(&outcome.draft)).flatten();
+            match job_call::save(app, agent.label(), &job.section, &job.title, &content, page.as_deref(), cancel).await {
                 Ok(path) => Stage::Done { path: path.to_string_lossy().into_owned(), problems: outcome.problems_left.len() },
                 Err(SaveError::Denied) => Stage::NotSaved,
                 Err(SaveError::Cancelled) => Stage::Cancelled,
