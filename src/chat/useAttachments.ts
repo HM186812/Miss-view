@@ -13,25 +13,38 @@ export function useAttachments(say: (text: string) => void) {
   const [docs, setDocs] = useState<AttachedDoc[]>([]);
   /** Files are being dragged over the window. */
   const [dragging, setDragging] = useState(false);
+  /** The latest pictures and files, for additions that finish after an await
+   *  (synced on every render, and updated right away when adding). */
+  const now = useRef({ pics, docs });
+  now.current = { pics, docs };
 
   async function addPictures(files: Iterable<Blob>) {
     const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
     if (!list.length) return;
+    let loaded: Attached[];
     try {
-      const loaded = await Promise.all(list.map(loadImage));
-      setPics((p) => [...p, ...loaded].slice(0, MAX_PICS));
-      if (pics.length + loaded.length > MAX_PICS) say(`ສົ່ງຮູບໄດ້ເທື່ອລະ ${MAX_PICS} ຮູບ`);
-      // Say up front if this model can't look at pictures.
-      if ((await brain.canSee()) === false) say("model ນີ້ເບິ່ງຮູບບໍ່ໄດ້ 🖼️ ປ່ຽນເປັນ model ທີ່ເຫັນຮູບ (ເຊັ່ນ gemma3, Claude) ໃນການຕັ້ງຄ່າ");
+      loaded = await Promise.all(list.map(loadImage));
     } catch {
-      say("ເປີດຮູບນີ້ບໍ່ໄດ້");
+      return say("ເປີດຮູບນີ້ບໍ່ໄດ້");
     }
+    // Counted against the pictures there are now (others may have come in meanwhile).
+    const all = [...now.current.pics, ...loaded];
+    now.current.pics = all.slice(0, MAX_PICS);
+    setPics(now.current.pics);
+    if (all.length > MAX_PICS) say(`ສົ່ງຮູບໄດ້ເທື່ອລະ ${MAX_PICS} ຮູບ`);
+    // Say up front if this model can't look at pictures (not knowing isn't an error).
+    if ((await brain.canSee().catch(() => true)) === false) say("model ນີ້ເບິ່ງຮູບບໍ່ໄດ້ 🖼️ ປ່ຽນເປັນ model ທີ່ເຫັນຮູບ (ເຊັ່ນ gemma3, Claude) ໃນການຕັ້ງຄ່າ");
   }
 
   /** Files by path (picked or dropped): check each, then attach what can be used. */
   async function addPaths(paths: string[]) {
     if (!paths.length) return;
-    const infos = await brain.attachInfo(paths).catch(() => []);
+    let infos: Awaited<ReturnType<typeof brain.attachInfo>>;
+    try {
+      infos = await brain.attachInfo(paths);
+    } catch (err) {
+      return say(`ກວດໄຟລ໌ບໍ່ໄດ້: ${String(err)}`);
+    }
     const problems = infos.filter((i) => i.error).map(attachError);
     const blobs: Blob[] = [];
     for (const i of infos.filter((x) => !x.error && x.kind === "image")) {
@@ -44,7 +57,9 @@ export function useAttachments(say: (text: string) => void) {
     }
     const fresh = infos.filter((x) => !x.error && x.kind === "doc").map(({ path, name }) => ({ path, name }));
     if (fresh.length) {
-      const r = addDocs(docs, fresh);
+      // Added to the files there are now, not the ones from before the checks.
+      const r = addDocs(now.current.docs, fresh);
+      now.current.docs = r.docs;
       setDocs(r.docs);
       if (r.dropped) problems.push(`ແນບໄຟລ໌ໄດ້ເທື່ອລະ ${r.docs.length} ໄຟລ໌`);
     }

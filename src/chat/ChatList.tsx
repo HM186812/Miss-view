@@ -11,7 +11,8 @@ interface Props {
   /** Changes after each reply, so the list picks up new and renamed chats. */
   refresh: number;
   onOpen: (id: number) => void;
-  onDelete: (id: number) => void;
+  /** Resolves true when the chat is gone. */
+  onDelete: (id: number) => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -35,10 +36,10 @@ export function ChatList({ current, busy, refresh, onOpen, onDelete, onClose }: 
       .catch((e) => setError(String(e)));
   }, [refresh, current]);
 
-  function remove(id: number) {
+  async function remove(id: number) {
     setConfirm(null);
-    setChats((all) => all?.filter((c) => c.id !== id) ?? null);
-    onDelete(id);
+    // Off the list only once it is really deleted.
+    if (await onDelete(id)) setChats((all) => all?.filter((c) => c.id !== id) ?? null);
   }
 
   async function rename() {
@@ -80,7 +81,13 @@ export function ChatList({ current, busy, refresh, onOpen, onDelete, onClose }: 
                   <button type="button" className="chat-item-no" onClick={() => setConfirm(null)} autoFocus>
                     ບໍ່
                   </button>
-                  <button type="button" className="chat-item-yes" onClick={() => remove(c.id)}>
+                  <button
+                    type="button"
+                    className="chat-item-yes"
+                    onClick={() => void remove(c.id)}
+                    disabled={busy && c.id === current}
+                    title={busy && c.id === current ? wait : undefined}
+                  >
                     ລົບ
                   </button>
                 </span>

@@ -140,3 +140,9 @@
   outline: 2px solid var(--c-text);
   outline-offset: 1px;
 }
+
+/* "Delete" on the chat she is answering in waits until she is done. */
+.chat-item-yes:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

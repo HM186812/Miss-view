@@ -24,7 +24,7 @@ import { JobsBar } from "../agents/JobsBar";
 import { ChatList } from "./ChatList";
 import { ReplyBubble, SentList } from "./ChatLog";
 import { type Attached } from "./images";
-import { addDocs, defaultText, MAX_DOCS, MAX_PICS, type AttachedDoc } from "./attach";
+import { addDocs, canSend, defaultText, MAX_DOCS, MAX_PICS, type AttachedDoc } from "./attach";
 import { useAttachments } from "./useAttachments";
 import { Outgoing } from "./Outgoing";
 import { ModeButton, OverBudget } from "./ModeButton";
@@ -234,14 +234,16 @@ export function ChatPanel(props: Props) {
     setTurns((t) => patchTurn(t, turn.key, { status: "answering" }));
     setOpenKey(turn.key);
     let talking = false;
-    const unlisten = await listen<string>("reply-chunk", ({ payload }) => {
-      if (!talking) {
-        talking = true;
-        onTalk();
-      }
-      setStreaming((s) => s + payload);
-    });
+    let unlisten: (() => void) | null = null;
     try {
+      // Inside the try: if listening fails, finally still frees the chat.
+      unlisten = await listen<string>("reply-chunk", ({ payload }) => {
+        if (!talking) {
+          talking = true;
+          onTalk();
+        }
+        setStreaming((s) => s + payload);
+      });
       const reply = await brain.send(
         turn.user,
         localTimeString(),
@@ -266,7 +268,7 @@ export function ChatPanel(props: Props) {
       if (quote) setReplyTo((q) => q ?? quote);
       if (needsSettings(err)) window.setTimeout(onOpenSettings, 1800);
     } finally {
-      unlisten();
+      unlisten?.();
       setStreaming("");
       setBusy(false);
       busyRef.current = false;
@@ -289,9 +291,12 @@ export function ChatPanel(props: Props) {
     } catch (err) {
       return setNotice(String(err));
     }
+    // The list may have changed while waiting: pick the neighbour from the latest one.
+    const now = live.current.turns;
+    const at = now.findIndex((x) => x.key === key);
     setTurns((all) => all.filter((x) => x.key !== key));
-    if (openKey === key) setOpenKey((turns[i - 1] ?? turns[i + 1])?.key ?? null);
-    if (replyTo?.user === t.user) setReplyTo(null);
+    setOpenKey((open) => (open === key ? ((now[at - 1] ?? now[at + 1])?.key ?? null) : open));
+    setReplyTo((q) => (q && q.user === t.user && q.reply === t.reply ? null : q));
   }
 
   async function openChat(id: number) {
@@ -305,12 +310,19 @@ export function ChatPanel(props: Props) {
     }
   }
 
-  async function deleteChat(id: number) {
+  /** Delete a saved chat; true when it is gone (the list drops it only then). */
+  async function deleteChat(id: number): Promise<boolean> {
+    if (busyRef.current && id === chatId) {
+      setNotice("ລໍໃຫ້ນາງຕອບແລ້ວກ່ອນ ຈຶ່ງລົບບົດນີ້ໄດ້");
+      return false;
+    }
     try {
       const now = await brain.chatDelete(id);
       if (now.id !== chatId) showChat(now);
+      return true;
     } catch (err) {
       setNotice(String(err));
+      return false;
     }
   }
 
@@ -352,9 +364,13 @@ export function ChatPanel(props: Props) {
       case "/reset":
         if (busy) return setNotice("ລໍໃຫ້ນາງຕອບແລ້ວກ່ອນ ຈຶ່ງລືມການລົມໄດ້");
         setInput("");
-        await brain.resetMemory();
-        showChat({ id: 0, lines: [] });
-        setNotice("ລືມການລົມໝົດແລ້ວ ເລີ່ມໃໝ່ເດີ້ ✨ (memories.md ຍັງຢູ່)");
+        try {
+          await brain.resetMemory();
+          showChat({ id: 0, lines: [] });
+          setNotice("ລືມການລົມໝົດແລ້ວ ເລີ່ມໃໝ່ເດີ້ ✨ (memories.md ຍັງຢູ່)");
+        } catch (err) {
+          setNotice(String(err));
+        }
         return;
     }
     setInput("");
@@ -367,6 +383,7 @@ export function ChatPanel(props: Props) {
     phase === "listening" ? "🎙️ ກຳລັງຟັງ… (ປ່ອຍປຸ່ມເມື່ອເວົ້າແລ້ວ)" : phase === "transcribing" ? "✍️ ກຳລັງແປງສຽງ…" : null;
   const bubble = listening ?? notice;
   const waiting = turns.filter((t) => t.status === "queued").length;
+  const sendable = canSend(input, pics.length, docs.length);
   return (
     <div className={`chat ${attach.dragging ? "dropping" : ""}`} data-hit>
       {showChats && (
@@ -506,8 +523,8 @@ export function ChatPanel(props: Props) {
           )}
           <button
             type="submit"
-            className={input.trim() || pics.length ? "chat-btn send ready" : "chat-btn send"}
-            disabled={!input.trim() && !pics.length}
+            className={sendable ? "chat-btn send ready" : "chat-btn send"}
+            disabled={!sendable}
             aria-label="ສົ່ງ"
             title={busy ? "ສົ່ງ (ລໍຄິວ: ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ)" : "ສົ່ງ (Enter) · ແຖວໃໝ່: Shift+Enter"}
           >

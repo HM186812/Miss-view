@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDocs, attachError, base64Blob, defaultText, docBadge, MAX_DOCS, type AttachInfo } from "./attach";
+import { addDocs, attachError, base64Blob, canSend, defaultText, docBadge, MAX_DOCS, type AttachInfo } from "./attach";
 
 const info = (patch: Partial<AttachInfo>): AttachInfo => ({ path: "C:\\a\\x.pdf", name: "x.pdf", kind: "doc", error: null, detail: null, ...patch });
 
@@ -34,5 +34,15 @@ describe("helpers", () => {
     const b = base64Blob("aGk=", "image/png");
     expect(b.type).toBe("image/png");
     expect(new Uint8Array(await b.arrayBuffer())).toEqual(new Uint8Array([104, 105]));
+  });
+});
+
+describe("canSend", () => {
+  it("sends words, a picture or a file alone (found by agent-test)", () => {
+    expect(canSend("", 0, 0)).toBe(false);
+    expect(canSend("   ", 0, 0)).toBe(false);
+    expect(canSend("ສະບາຍດີ", 0, 0)).toBe(true);
+    expect(canSend("", 1, 0)).toBe(true);
+    expect(canSend("", 0, 1)).toBe(true);
   });
 });

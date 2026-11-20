@@ -73,3 +73,8 @@ export function defaultText(pics: number, docs: number): string {
   if (docs) return docs > 1 ? "ອ່ານໄຟລ໌ເຫຼົ່ານີ້ແດ່" : "ອ່ານໄຟລ໌ນີ້ແດ່";
   return "ເບິ່ງຮູບນີ້ແດ່";
 }
+
+/** Words, a picture or a file alone can be sent (submit adds words for the model). */
+export function canSend(typed: string, pics: number, docs: number): boolean {
+  return typed.trim().length > 0 || pics > 0 || docs > 0;
+}
