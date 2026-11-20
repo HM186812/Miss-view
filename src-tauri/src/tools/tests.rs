@@ -45,10 +45,10 @@ fn an_approved_task_covers_screen_tools_only() {
 #[test]
 fn new_tools_have_the_agreed_levels() {
     let level = |n| catalog::find(n).unwrap().level;
-    for n in ["list_notes", "read_note", "search_notes", "remember"] {
+    for n in ["list_notes", "read_note", "search_notes", "remember", "dispatch_agent", "agent_jobs"] {
         assert_eq!(level(n), Level::Safe, "{n}");
     }
-    for n in ["read_file", "list_folder", "write_file", "install_skill", "forget", "save_note", "read_window", "list_windows"] {
+    for n in ["read_file", "list_folder", "write_file", "install_skill", "forget", "save_note", "read_window", "list_windows", "fetch_url"] {
         assert_eq!(level(n), Level::Ask, "{n}");
     }
     let d = describe("write_file", &json!({ "path": "~\\a.py", "overwrite": true }));

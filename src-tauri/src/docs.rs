@@ -99,12 +99,32 @@ impl DocState {
     }
 }
 
+/// Her team saved `path` (a background job): it may be opened and is shown,
+/// but it isn't one of the files of the message being answered right now.
+pub fn wrote_by_team(app: &AppHandle, path: &Path) {
+    let Some(state) = app.try_state::<DocState>() else { return };
+    if let Ok(mut w) = state.written.lock() {
+        w.insert(path.to_path_buf());
+    }
+    if let Ok(mut r) = state.recent.lock() {
+        r.retain(|x| x != path);
+        r.insert(0, path.to_path_buf());
+        r.truncate(20);
+    }
+    show(app, path);
+}
+
 /// She wrote `path`: remember it and, if it is a document, show the window.
 pub fn wrote(app: &AppHandle, path: &Path) {
     let Some(state) = app.try_state::<DocState>() else { return };
     state.add(path);
     // The chat's "works" pane lists it right away.
     let _ = app.emit_to("main", "doc-written", path.to_string_lossy().into_owned());
+    show(app, path);
+}
+
+/// Open the document window on `path` (documents only).
+fn show(app: &AppHandle, path: &Path) {
     if kind_of(path).is_none() {
         return;
     }

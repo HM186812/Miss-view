@@ -20,6 +20,7 @@ import "@fontsource/noto-sans-lao/600.css";
 import "./chat.css";
 import "./log.css";
 import "./chat-items.css";
+import { JobsBar } from "../agents/JobsBar";
 import { ChatList } from "./ChatList";
 import { ReplyBubble, SentList } from "./ChatLog";
 import { type Attached } from "./images";
@@ -414,6 +415,7 @@ export function ChatPanel(props: Props) {
           <span className="mode-dot high" aria-hidden /> ສະຫຼັບເປັນໂມດລະດັບສູງ ແລ້ວເຮັດຕໍ່
         </button>
       )}
+      <JobsBar onError={setNotice} />
       <Outgoing
         replyTo={replyTo}
         onUnreply={() => setReplyTo(null)}

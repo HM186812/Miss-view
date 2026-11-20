@@ -9,6 +9,8 @@ pub fn describe(name: &str, input: &Value) -> String {
     let detail = match name {
         "open_website" => s("url"),
         "search_youtube" => s("query"),
+        "fetch_url" => s("url"),
+        "dispatch_agent" => format!("agent-{} · {}", s("agent"), s("title")),
         "get_news" => [s("topic"), s("query")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "),
         "open_app" => s("name"),
         "media_control" | "volume" | "power" => {

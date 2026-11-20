@@ -113,9 +113,9 @@ Licenses: MIT (89), OFL-1.1 (2), MIT OR Apache-2.0 (2), Apache-2.0 OR MIT (1), I
 | vfile | 6.0.3 | MIT |
 | vfile-message | 4.0.4 | MIT |
 
-## Rust crates (727)
+## Rust crates (728)
 
-Licenses: MIT OR Apache-2.0 (311), MIT (179), Apache-2.0 OR MIT (64), Zlib OR Apache-2.0 OR MIT (28), MIT/Apache-2.0 (26), Unicode-3.0 (18), Apache-2.0 (13), Unlicense OR MIT (10), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (8), Apache-2.0/MIT (7), MPL-2.0 (7), BSD-3-Clause (6), MIT OR Apache-2.0 OR Zlib (6), ISC (4), Apache-2.0 OR ISC OR MIT (3), (MIT OR Apache-2.0) AND Unicode-3.0 (3), CDLA-Permissive-2.0 (3), CC0-1.0 OR MIT-0 OR Apache-2.0 (2), Zlib (2), MIT OR Zlib OR Apache-2.0 (2), BSD-3-Clause OR Apache-2.0 (2), BSD-3-Clause OR MIT OR Apache-2.0 (2), MIT OR Apache-2.0 OR LGPL-2.1-or-later (2), Unlicense/MIT (2), Apache-2.0 WITH LLVM-exception (2), 0BSD OR MIT OR Apache-2.0 (1), ISC AND (Apache-2.0 OR ISC) (1), ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) (1), BSD-3-Clause AND MIT (1), BSD-3-Clause/MIT (1), Apache-2.0 AND MIT (1), (Apache-2.0 OR MIT) AND BSD-3-Clause (1), MIT / Apache-2.0 (1), Apache-2.0 / MIT (1), bzip2-1.0.6 (1), BSD-2-Clause (1), BSD-2-Clause OR MIT OR Apache-2.0 (1), CC0-1.0 OR MIT-0 (1), Apache-2.0 AND ISC (1), BSD-3-Clause AND BSD-2-Clause (1)
+Licenses: MIT OR Apache-2.0 (311), MIT (180), Apache-2.0 OR MIT (64), Zlib OR Apache-2.0 OR MIT (28), MIT/Apache-2.0 (26), Unicode-3.0 (18), Apache-2.0 (13), Unlicense OR MIT (10), Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT (8), Apache-2.0/MIT (7), MPL-2.0 (7), BSD-3-Clause (6), MIT OR Apache-2.0 OR Zlib (6), ISC (4), Apache-2.0 OR ISC OR MIT (3), (MIT OR Apache-2.0) AND Unicode-3.0 (3), CDLA-Permissive-2.0 (3), CC0-1.0 OR MIT-0 OR Apache-2.0 (2), Zlib (2), MIT OR Zlib OR Apache-2.0 (2), BSD-3-Clause OR Apache-2.0 (2), BSD-3-Clause OR MIT OR Apache-2.0 (2), MIT OR Apache-2.0 OR LGPL-2.1-or-later (2), Unlicense/MIT (2), Apache-2.0 WITH LLVM-exception (2), 0BSD OR MIT OR Apache-2.0 (1), ISC AND (Apache-2.0 OR ISC) (1), ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) (1), BSD-3-Clause AND MIT (1), BSD-3-Clause/MIT (1), Apache-2.0 AND MIT (1), (Apache-2.0 OR MIT) AND BSD-3-Clause (1), MIT / Apache-2.0 (1), Apache-2.0 / MIT (1), bzip2-1.0.6 (1), BSD-2-Clause (1), BSD-2-Clause OR MIT OR Apache-2.0 (1), CC0-1.0 OR MIT-0 (1), Apache-2.0 AND ISC (1), BSD-3-Clause AND BSD-2-Clause (1)
 
 | Package | Version | License |
 |---|---|---|
@@ -340,6 +340,7 @@ Licenses: MIT OR Apache-2.0 (311), MIT (179), Apache-2.0 OR MIT (64), Zlib OR Ap
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | hmac | 0.13.0 | MIT OR Apache-2.0 |
+| html2text | 0.17.4 | MIT |
 | html5ever | 0.39.0 | MIT OR Apache-2.0 |
 | html5ever | 0.40.1 | MIT OR Apache-2.0 |
 | http | 1.5.0 | MIT OR Apache-2.0 |

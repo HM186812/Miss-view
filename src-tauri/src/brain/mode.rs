@@ -45,6 +45,8 @@ pub const NORMAL_TOOLS: &[&str] = &[
     "save_note",
     "remember",
     "forget",
+    "dispatch_agent",
+    "agent_jobs",
     "read_skill",
 ];
 

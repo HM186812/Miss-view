@@ -131,6 +131,8 @@ pub fn run() {
             brain::memory_commands::chat_delete,
             brain::memory_commands::chat_rename,
             brain::memory_commands::chat_delete_turn,
+            brain::agents::run::agent_jobs_list,
+            brain::agents::run::agent_job_cancel,
             brain_cmd::open_memories,
             brain_cmd::open_personality,
             brain::memory_commands::memory_view,
@@ -201,6 +203,7 @@ pub fn run() {
             let memory = brain::memory::Memory::open(&dir)?;
             app.manage(BrainState::new(memory));
             app.manage(docs::DocState::default());
+            app.manage(brain::agents::AgentState::default());
             app.manage(brain::accounts::LoginState::default());
             voice::setup(app.handle())?;
             tools::setup(app.handle())?;

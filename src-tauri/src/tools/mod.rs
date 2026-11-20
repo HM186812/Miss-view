@@ -10,6 +10,9 @@
 
 pub mod catalog;
 pub mod exec;
+pub mod job_call;
+mod validate;
+pub mod web;
 mod commands;
 mod describe;
 pub(crate) mod files;
@@ -107,6 +110,8 @@ pub struct ToolState {
     log_path: PathBuf,
     settings: Mutex<ToolSettings>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Answer>>>,
+    /// Questions from the team's background jobs (job_call.rs): a message ending doesn't deny them.
+    job_asks: Mutex<HashSet<u64>>,
     /// Read-only tools the user allowed until the app closes (catalog::SESSION_OK).
     session: Mutex<HashSet<&'static str>>,
     /// The window the user was working in before Miss Viwe took focus.
@@ -127,6 +132,7 @@ impl ToolState {
             log_path,
             settings: Mutex::new(settings),
             pending: Mutex::new(HashMap::new()),
+            job_asks: Mutex::new(HashSet::new()),
             session: Mutex::new(HashSet::new()),
             work_window: Mutex::new(None),
             next_id: AtomicU64::new(1),
@@ -210,6 +216,7 @@ pub fn is_stop_shortcut(shortcut: &Shortcut) -> bool {
 pub fn stop(app: &AppHandle) {
     let t = app.state::<ToolState>();
     t.cancel.store(true, Ordering::SeqCst);
+    crate::brain::agents::cancel_all(app);
     t.deny_all_pending();
     // The stop key also takes back "allow until the app closes".
     t.session.lock().unwrap().clear();
@@ -256,7 +263,7 @@ impl Drop for TaskGuard {
         if t.task_ok.swap(false, Ordering::SeqCst) {
             let _ = self.app.emit("tool-controlling", false);
         }
-        t.deny_all_pending();
+        t.deny_turn_pending();
         let _ = self.app.global_shortcut().unregister(STOP_WHILE_RUNNING);
         let _ = self.app.emit("tool-looking", false);
     }

@@ -3,6 +3,7 @@
 
 pub mod accounts;
 pub mod agent_cli;
+pub mod agents;
 pub mod agy_acp;
 pub mod agy_home;
 pub mod attach;
