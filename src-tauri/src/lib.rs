@@ -129,6 +129,8 @@ pub fn run() {
             brain::memory_commands::chat_list,
             brain::memory_commands::chat_open,
             brain::memory_commands::chat_delete,
+            brain::memory_commands::chat_rename,
+            brain::memory_commands::chat_delete_turn,
             brain_cmd::open_memories,
             brain_cmd::open_personality,
             brain::memory_commands::memory_view,

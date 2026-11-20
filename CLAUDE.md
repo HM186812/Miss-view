@@ -71,7 +71,7 @@ The folder names differ from the plan's original `body/ ears/ hands/ eyes/` layo
 5. Never hard-code or write API keys to files. Keychain only.
 6. Errors are plain human language (Lao): wrong key, out of quota, no internet, Ollama not running, no mic.
 7. Unsure, or several valid options? Ask, don't guess. Check crate/package APIs against current docs, not memory.
-8. Keep files under ~500 lines; split when over. (Currently over: `settings.css`, `brain/openai.rs`, `brain/commands.rs`, `useCompanion.ts`, `brain/anthropic.rs`.)
+8. Keep files under ~500 lines; split when over. (Currently over: `settings.css`, `brain/openai.rs`, `brain/commands.rs`, `useCompanion.ts`, `brain/anthropic.rs`, `chat/ChatPanel.tsx`.)
 9. User-facing text should support Lao and English through i18n (deferred to just before Phase 8; UI is Lao-only today).
 
 ## Safety model (do not weaken)

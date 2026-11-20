@@ -3,6 +3,8 @@ import type { ChatLine, SavedStep, SavedWork } from "../ai/brain";
 /** One message the user sent and what she answered. */
 export interface Turn {
   key: number;
+  /** The saved user message (0 = not saved: queued, failed, or still being answered). */
+  id: number;
   user: string;
   /** Her answer (or the error), empty until it arrives. */
   reply: string;
@@ -23,7 +25,7 @@ export interface Turn {
 
 /** A new message, waiting its turn. */
 export function newTurn(key: number, user: string, pics = 0, files: string[] = [], quote = ""): Turn {
-  return { key, user, reply: "", status: "queued", pics, files, quote, steps: [], works: [], secs: 0 };
+  return { key, id: 0, user, reply: "", status: "queued", pics, files, quote, steps: [], works: [], secs: 0 };
 }
 
 /** The file name at the end of a path. */
@@ -66,7 +68,7 @@ export function turnsFrom(lines: ChatLine[], firstKey = 1): Turn[] {
     if (line.role === "user") {
       const { user, pics, files, quote } = splitUserLine(line.text);
       const t = newTurn(firstKey + turns.length, user, pics, files, quote);
-      turns.push({ ...t, status: "done" });
+      turns.push({ ...t, id: line.id, status: "done" });
     } else if (turns.length) {
       const t = turns[turns.length - 1];
       t.reply = [t.reply, line.text].filter(Boolean).join("\n");

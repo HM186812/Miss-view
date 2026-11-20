@@ -3,7 +3,7 @@ import type { SavedStep, SavedWork } from "../ai/brain";
 import { badgeOf, docs } from "../docs/docs";
 import { Glyph, StepMark } from "./glyphs";
 import { stepsSummary, thinkingText } from "./progress";
-import { baseName, type Turn } from "./turns";
+import { baseName, quoteLine, type Turn } from "./turns";
 
 interface ListProps {
   turns: Turn[];
@@ -16,13 +16,18 @@ interface ListProps {
   onReply: (key: number) => void;
   /** Put this message back in the input box to change and send again. */
   onReuse: (key: number) => void;
+  /** Delete this message and her answer (asked first). */
+  onDelete: (key: number) => void;
   onClose: () => void;
 }
 
 /** Side menu right of the chat: the messages sent in this chat. Clicking one
- *  shows her answer to it in the bubble; ↩ replies to it, ✎ uses it again. */
-export function SentList({ turns, openKey, onPick, onUnqueue, onReply, onReuse, onClose }: ListProps) {
+ *  shows her answer to it in the bubble; ↩ replies to it, ✎ uses it again,
+ *  🗑 (on the picked one) deletes it and her answer. */
+export function SentList({ turns, openKey, onPick, onUnqueue, onReply, onReuse, onDelete, onClose }: ListProps) {
   const listRef = useRef<HTMLOListElement>(null);
+  /** The message whose delete button was pressed (waiting for "yes"). */
+  const [confirm, setConfirm] = useState<number | null>(null);
 
   // A new message: keep the newest in view.
   useEffect(() => {
@@ -41,7 +46,27 @@ export function SentList({ turns, openKey, onPick, onUnqueue, onReply, onReuse, 
       {!turns.length && <p className="chat-list-empty">ຍັງບໍ່ໄດ້ສົ່ງຫຍັງໃນບົດນີ້</p>}
       {turns.length > 0 && (
         <ol ref={listRef} className="sent-list">
-          {turns.map((t) => (
+          {turns.map((t) =>
+            confirm === t.key ? (
+              <li key={t.key} className="chat-item confirm">
+                <span className="chat-item-ask">ລົບ “{quoteLine(t.user)}” ແລະ ຄຳຕອບຂອງນາງ? Viwe ຈະລືມເລື່ອງນີ້.</span>
+                <span className="chat-item-btns">
+                  <button type="button" className="chat-item-no" onClick={() => setConfirm(null)} autoFocus>
+                    ບໍ່
+                  </button>
+                  <button
+                    type="button"
+                    className="chat-item-yes"
+                    onClick={() => {
+                      setConfirm(null);
+                      onDelete(t.key);
+                    }}
+                  >
+                    ລົບ
+                  </button>
+                </span>
+              </li>
+            ) : (
             <li key={t.key} className={`sent ${t.status} ${t.key === openKey ? "current" : ""}`}>
               <button
                 type="button"
@@ -89,10 +114,16 @@ export function SentList({ turns, openKey, onPick, onUnqueue, onReply, onReuse, 
                   <button type="button" className="turn-x" onClick={() => onReuse(t.key)} aria-label="ໃຊ້ຂໍ້ຄວາມນີ້ອີກ" title="ໃຊ້ອີກ: ເອົາໃສ່ກ່ອງພິມ ເພື່ອແກ້ ແລ້ວສົ່ງໃໝ່">
                     <Glyph name="edit" size={13} />
                   </button>
+                  {t.key === openKey && t.status !== "answering" && (
+                    <button type="button" className="turn-x" onClick={() => setConfirm(t.key)} aria-label="ລົບຂໍ້ຄວາມນີ້" title="ລົບຂໍ້ຄວາມນີ້ ແລະ ຄຳຕອບ">
+                      <Glyph name="trash" size={13} />
+                    </button>
+                  )}
                 </span>
               )}
             </li>
-          ))}
+            ),
+          )}
         </ol>
       )}
     </section>

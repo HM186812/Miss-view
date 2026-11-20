@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 const EARLIER_TITLE: &str = "ການລົມກ່ອນໜ້າ";
 /// Title when a chat's first saved message isn't from the user.
 const UNTITLED: &str = "ແຊັດໃໝ່";
-const TITLE_MAX: usize = 60;
+pub(super) const TITLE_MAX: usize = 60;
 
 /// One saved chat, for the list in the chat panel.
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -26,6 +26,8 @@ pub struct ChatInfo {
 /// One message as the chat panel shows it.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct ChatLine {
+    /// The message's row id (to delete it and her answer).
+    pub id: i64,
     pub role: Role,
     pub text: String,
     /// Her replies: the steps she took and the files she made.
@@ -134,7 +136,7 @@ pub(super) fn migrate(db: &Connection) -> rusqlite::Result<()> {
 impl Memory {
     // ---------------------------------------------------------------- chats
 
-    fn chat_exists(&self, chat: i64) -> bool {
+    pub(super) fn chat_exists(&self, chat: i64) -> bool {
         self.db.prepare("SELECT 1 FROM chats WHERE id = ?1").and_then(|mut s| s.exists([chat])).unwrap_or(false)
     }
 
@@ -164,13 +166,13 @@ impl Memory {
     /// Every message of a chat, oldest first, as the panel shows them
     /// (replies without the "(actions: …)" note for the model).
     pub fn chat_lines(&self, chat: i64) -> rusqlite::Result<Vec<ChatLine>> {
-        let mut st = self.db.prepare("SELECT role, content, extra FROM messages WHERE chat_id = ?1 ORDER BY id")?;
+        let mut st = self.db.prepare("SELECT id, role, content, extra FROM messages WHERE chat_id = ?1 ORDER BY id")?;
         let rows = st.query_map([chat], |r| {
-            let role = parse_role(&r.get::<_, String>(0)?);
-            let content: String = r.get(1)?;
+            let role = parse_role(&r.get::<_, String>(1)?);
+            let content: String = r.get(2)?;
             let text = if role == Role::Assistant { without_actions(&content) } else { content };
-            let extra = r.get::<_, Option<String>>(2)?.and_then(|j| serde_json::from_str(&j).ok());
-            Ok(ChatLine { role, text, extra })
+            let extra = r.get::<_, Option<String>>(3)?.and_then(|j| serde_json::from_str(&j).ok());
+            Ok(ChatLine { id: r.get(0)?, role, text, extra })
         })?;
         rows.collect()
     }

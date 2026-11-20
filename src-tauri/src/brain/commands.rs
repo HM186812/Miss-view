@@ -89,6 +89,8 @@ pub struct ReplyDto {
     suggest_high: Option<String>,
     /// The chat this turn was saved in (a new chat gets its id here).
     chat: i64,
+    /// The saved id of the user message (to delete it later).
+    message: i64,
     /// Steps she took and files she made (also saved with the reply).
     extra: super::chats::TurnExtra,
 }
@@ -348,22 +350,23 @@ pub async fn chat_send(
     if clean.is_empty() && late_error.is_none() && notice.is_none() {
         notice = Some(super::turn::empty_reply_notice(last_truncated).to_string());
     }
-    let (chat, extra) = {
+    let (chat, message, extra) = {
         // History keeps a short note of what was done (and why it stopped), so the next turn knows.
         let saved = super::turn::history_entry(&clean, &actions, late_error.as_ref());
         let extra = turn_extra(&app, started);
         let mem = state.mem();
-        let save = || -> rusqlite::Result<(i64, super::chats::TurnExtra)> {
+        let save = || -> rusqlite::Result<(i64, i64, super::chats::TurnExtra)> {
             // History keeps text only: the paths of attached files, and that pictures were shown.
             let mut said = text.clone() + &super::reply_to::history_note(reply_to.as_ref()) + &super::attach::history_note(&files);
             if !images.is_empty() {
                 said.push_str(&format!("\n\n(sent {} picture(s))", images.len()));
             }
             let chat = mem.add(chat, Role::User, said.trim())?;
+            let message = mem.last_message_id();
             if !saved.trim().is_empty() {
                 mem.add_reply(chat, saved.trim(), &extra)?;
             }
-            Ok((chat, extra))
+            Ok((chat, message, extra))
         };
         save().map_err(|e| BrainError::Other(e.to_string()))?
     };
@@ -372,7 +375,7 @@ pub async fn chat_send(
     }
     maybe_summarize(app, settings, chat);
     let notice = super::turn::join_notice(budget_notice, notice);
-    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error, suggest_high, chat, extra })
+    Ok(ReplyDto { text: clean, pose, spoken: speech.spoke(), notice, error: late_error, suggest_high, chat, message, extra })
 }
 
 /// What this turn did besides talking: its tool steps and the files written.
@@ -495,9 +498,9 @@ fn maybe_summarize(app: AppHandle, settings: Settings, chat: i64) {
             return;
         }
         let result: anyhow::Result<()> = async {
-            let Some((lines, upto, old)) = ({
+            let Some((lines, upto, old, edits)) = ({
                 let mem = state.mem();
-                mem.due_for_summary(chat)?.map(|(l, u)| (l, u, mem.summary(chat)))
+                mem.due_for_summary(chat)?.map(|(l, u)| (l, u, mem.summary(chat), mem.edits()))
             }) else {
                 return Ok(());
             };
@@ -514,8 +517,10 @@ fn maybe_summarize(app: AppHandle, settings: Settings, chat: i64) {
                 let _ = state.mem().add_usage(&settings.provider, &settings.model, &reply.usage);
             }
             let (summary, _) = ReplyFilter::clean(&reply.text);
-            if !summary.is_empty() {
-                state.mem().set_summary(chat, &summary, upto)?;
+            // A message deleted meanwhile may be in it: drop it (it is redone after the next message).
+            let mem = state.mem();
+            if !summary.is_empty() && mem.edits() == edits {
+                mem.set_summary(chat, &summary, upto)?;
             }
             Ok(())
         }

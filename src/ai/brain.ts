@@ -170,6 +170,8 @@ export interface Reply {
   suggest_high: string | null;
   /** The chat this turn was saved in. */
   chat: number;
+  /** The saved id of the message sent (to delete it later). */
+  message: number;
   /** Steps she took and files she made (saved with the reply). */
   extra: TurnExtra;
 }
@@ -204,6 +206,8 @@ export interface ChatInfo {
 }
 
 export interface ChatLine {
+  /** Row id (a user message's id deletes it and her answer). */
+  id: number;
   role: "user" | "assistant";
   text: string;
   /** Her replies that used tools or made files. */
@@ -318,6 +322,10 @@ export const brain = {
   chatOpen: (id: number) => invoke<OpenChat>("chat_open", { id }),
   /** Delete a chat; returns the chat that is current afterwards. */
   chatDelete: (id: number) => invoke<OpenChat>("chat_delete", { id }),
+  /** Name a chat; returns the name as saved. */
+  chatRename: (id: number, title: string) => invoke<string>("chat_rename", { id, title }),
+  /** Delete one message of a chat and her answer to it; returns the chat as it is now. */
+  chatDeleteTurn: (chat: number, id: number) => invoke<OpenChat>("chat_delete_turn", { chat, id }),
   resetMemory: () => invoke<void>("reset_memory"),
   openMemories: () => invoke<void>("open_memories"),
   openPersonality: () => invoke<void>("open_personality"),

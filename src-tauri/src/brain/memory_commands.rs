@@ -114,3 +114,24 @@ pub fn chat_delete(state: State<'_, BrainState>, id: i64) -> Result<OpenChat, St
     mem.delete_chat(id).map_err(|e| e.to_string())?;
     open_chat(&mem, mem.current_chat())
 }
+
+/// Give a saved chat a name; returns the name as saved.
+#[tauri::command]
+pub fn chat_rename(state: State<'_, BrainState>, id: i64, title: String) -> Result<String, String> {
+    match state.mem().rename_chat(id, &title) {
+        Ok(Some(saved)) => Ok(saved),
+        Ok(None) if title.trim().is_empty() => Err("ຊື່ຫວ່າງບໍ່ໄດ້ ພິມຊື່ກ່ອນ".into()),
+        Ok(None) => Err("ບໍ່ພົບບົດສົນທະນານີ້ ອາດຖືກລົບໄປແລ້ວ".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Delete one message of a chat and her answer to it; returns the chat as it is now.
+#[tauri::command]
+pub fn chat_delete_turn(state: State<'_, BrainState>, chat: i64, id: i64) -> Result<OpenChat, String> {
+    let mem = state.mem();
+    if mem.delete_turn(chat, id).map_err(|e| e.to_string())? == 0 {
+        return Err("ບໍ່ພົບຂໍ້ຄວາມນີ້ ອາດຖືກລົບໄປແລ້ວ".into());
+    }
+    open_chat(&mem, chat)
+}

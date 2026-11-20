@@ -19,6 +19,7 @@ import "@fontsource/noto-sans-lao/400.css";
 import "@fontsource/noto-sans-lao/600.css";
 import "./chat.css";
 import "./log.css";
+import "./chat-items.css";
 import { ChatList } from "./ChatList";
 import { ReplyBubble, SentList } from "./ChatLog";
 import { type Attached } from "./images";
@@ -249,7 +250,7 @@ export function ChatPanel(props: Props) {
       );
       const text = [reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…";
       const { steps: done, works, secs } = reply.extra;
-      setTurns((t) => patchTurn(t, turn.key, { status: "done", reply: text, steps: done, works, secs }));
+      setTurns((t) => patchTurn(t, turn.key, { status: "done", id: reply.message, reply: text, steps: done, works, secs }));
       setChatId(reply.chat);
       if (reply.suggest_high !== null) setSuggest(turn.user);
       onReplyDone(isPose(reply.pose) ? reply.pose : null, reply.spoken);
@@ -275,6 +276,21 @@ export function ChatPanel(props: Props) {
   function unqueue(key: number) {
     queuedFiles.current.delete(key);
     setTurns((t) => t.filter((x) => x.key !== key || x.status !== "queued"));
+  }
+
+  /** Delete a message and her answer (a failed one was never saved: it just leaves the list). */
+  async function deleteTurn(key: number) {
+    const i = turns.findIndex((x) => x.key === key);
+    const t = turns[i];
+    if (!t || t.status === "answering" || t.status === "queued") return;
+    try {
+      if (t.id) await brain.chatDeleteTurn(chatId, t.id);
+    } catch (err) {
+      return setNotice(String(err));
+    }
+    setTurns((all) => all.filter((x) => x.key !== key));
+    if (openKey === key) setOpenKey((turns[i - 1] ?? turns[i + 1])?.key ?? null);
+    if (replyTo?.user === t.user) setReplyTo(null);
   }
 
   async function openChat(id: number) {
@@ -370,6 +386,7 @@ export function ChatPanel(props: Props) {
           onUnqueue={unqueue}
           onReply={replyToTurn}
           onReuse={reuseTurn}
+          onDelete={deleteTurn}
           onClose={() => setShowSent(false)}
         />
       )}

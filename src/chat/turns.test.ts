@@ -6,13 +6,13 @@ const t = (key: number, status: Turn["status"]): Turn => ({ ...newTurn(key, `m${
 describe("turnsFrom", () => {
   it("pairs each message with the replies after it", () => {
     const turns = turnsFrom([
-      { role: "assistant", text: "orphan" },
-      { role: "user", text: "ສະບາຍດີ" },
-      { role: "assistant", text: "ສະບາຍດີ 😊" },
-      { role: "user", text: "ເປີດ youtube" },
-      { role: "user", text: "ຂອບໃຈ" },
-      { role: "assistant", text: "" },
-      { role: "assistant", text: "ຍິນດີ" },
+      { id: 1, role: "assistant", text: "orphan" },
+      { id: 2, role: "user", text: "ສະບາຍດີ" },
+      { id: 3, role: "assistant", text: "ສະບາຍດີ 😊" },
+      { id: 4, role: "user", text: "ເປີດ youtube" },
+      { id: 5, role: "user", text: "ຂອບໃຈ" },
+      { id: 6, role: "assistant", text: "" },
+      { id: 7, role: "assistant", text: "ຍິນດີ" },
     ]);
     expect(turns.map((t) => [t.user, t.reply])).toEqual([
       ["ສະບາຍດີ", "ສະບາຍດີ 😊"],
@@ -21,12 +21,15 @@ describe("turnsFrom", () => {
     ]);
     expect(turns.every((t) => t.status === "done")).toBe(true);
     expect(new Set(turns.map((t) => t.key)).size).toBe(3);
+    expect(turns.map((t) => t.id)).toEqual([2, 4, 5]);
+    expect(newTurn(9, "new").id).toBe(0);
   });
 
   it("keeps the steps and files saved with a reply", () => {
     const [x] = turnsFrom([
-      { role: "user", text: "ຂຽນໂນດ" },
+      { id: 8, role: "user", text: "ຂຽນໂນດ" },
       {
+        id: 99,
         role: "assistant",
         text: "ແລ້ວ",
         extra: { steps: [{ summary: "ຂຽນໂນດ", status: "done" }], works: [{ path: "C:\\n\\a.md", name: "a.md" }], secs: 9 },
@@ -40,7 +43,7 @@ describe("turnsFrom", () => {
   });
 
   it("turns the saved picture note into a count", () => {
-    const [t] = turnsFrom([{ role: "user", text: "ນີ້ແມ່ນຫຍັງ\n\n(sent 2 picture(s))" }]);
+    const [t] = turnsFrom([{ id: 9, role: "user", text: "ນີ້ແມ່ນຫຍັງ\n\n(sent 2 picture(s))" }]);
     expect(t.user).toBe("ນີ້ແມ່ນຫຍັງ");
     expect(t.pics).toBe(2);
     expect(t.files).toEqual([]);
@@ -49,6 +52,7 @@ describe("turnsFrom", () => {
   it("reads the saved notes: what it replies to, the file paths, then pictures", () => {
     const [t] = turnsFrom([
       {
+        id: 98,
         role: "user",
         text: "ສະຫຼຸບໃຫ້ແດ່\n\n(replying to: «ລົດ Vios ຄວນປ່ຽນນ້ຳມັນເມື່ອໃດ?»)\n\n(attached file(s): C:\\Docs\\ລາຄາ.xlsx; D:\\a b\\report.pdf)\n\n(sent 1 picture(s))",
       },

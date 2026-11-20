@@ -9,6 +9,7 @@ pub mod attach;
 pub mod anthropic;
 pub mod caps;
 pub mod chats;
+pub mod chat_edit;
 pub mod cli_images;
 pub mod commands;
 pub mod errors;
