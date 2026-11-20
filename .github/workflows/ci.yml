@@ -45,6 +45,19 @@ jobs:
       - name: Build UI
         run: npx vite build
 
+      # A partly matching cache (after Cargo.lock changes) can bring back the
+      # build script's output without the native lib it points to: then make
+      # sherpa-onnx-sys run its build script again, which downloads it.
+      - name: Make sure sherpa-onnx's native lib is there
+        working-directory: src-tauri
+        shell: pwsh
+        run: |
+          $lib = Get-ChildItem target/sherpa-onnx-prebuilt -Recurse -Filter sherpa-onnx-c-api.lib -ErrorAction SilentlyContinue
+          if (-not $lib) {
+            Write-Host "sherpa-onnx-c-api.lib missing from the cache: rebuilding sherpa-onnx-sys"
+            cargo clean -p sherpa-onnx-sys
+          }
+
       - name: Rust tests
         working-directory: src-tauri
         run: cargo test --lib --locked
