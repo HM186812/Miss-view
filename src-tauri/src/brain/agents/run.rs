@@ -3,11 +3,11 @@
 //! "agent-jobs", the stop key cancels them all. Jobs live for the session.
 
 use super::pipeline::{self, JobError, JobIo};
-use super::{note_content, Agent, JobView, Stage, MAX_RUNNING, TEAM_TOOLS};
+use super::{note_content, Agent, JobView, Stage, MAX_RUNNING};
 use crate::brain::commands::BrainState;
 use crate::brain::usage::Usage;
-use crate::brain::{make_provider, mode, secrets, Settings, ToolCall, ToolResult};
-use crate::tools::job_call::{self, SaveError};
+use crate::brain::{make_team_provider, mode, secrets, Settings, ToolCall, ToolResult};
+use crate::tools::job_call::{self, JobCtx, SaveError};
 use crate::tools::ToolState;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -64,10 +64,22 @@ fn unix_now() -> u64 {
 /// The dispatch_agent tool. Blocking context (the tool thread): starts the job and returns.
 pub fn dispatch(app: &AppHandle, input: &Value) -> Result<String, String> {
     let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
-    let agent = Agent::from_id(&s("agent")).ok_or("agent must be dev, design, creative or research")?;
-    let (title, brief, section) = (s("title"), s("brief"), s("section"));
+    let agent = Agent::from_id(&s("agent")).ok_or("agent must be dev, design, creative, research or test")?;
+    let (title, brief, mut section) = (s("title"), s("brief"), s("section"));
     if title.is_empty() || brief.chars().count() < 10 {
         return Err("give the job a title and a brief with what to make".into());
+    }
+    let project = match (agent, s("project").as_str()) {
+        (Agent::Test, "") => return Err("a test job needs the project's folder (project: full path); ask the user where it is".into()),
+        (Agent::Test, raw) => {
+            let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default();
+            Some(crate::tools::project::check_root(raw, &home)?)
+        }
+        _ => None,
+    };
+    if agent == Agent::Test {
+        // Test reports are documents.
+        section = "documents".into();
     }
     let brain = app.state::<BrainState>();
     let (settings, key) = {
@@ -89,7 +101,7 @@ pub fn dispatch(app: &AppHandle, input: &Value) -> Result<String, String> {
     st.jobs.lock().unwrap().push(JobView { id, agent, label: agent.label(), title: title.clone(), section: section.clone(), stage: Stage::Queued, started: unix_now() });
     let _ = app.emit("agent-jobs", st.list());
     let waiting = st.open_jobs() > MAX_RUNNING;
-    tauri::async_runtime::spawn(run_job(app.clone(), id, agent, Job { title: title.clone(), brief, section }, settings, key, cancel));
+    tauri::async_runtime::spawn(run_job(app.clone(), id, agent, Job { title: title.clone(), brief, section, project }, settings, key, cancel));
     Ok(format!(
         "Job {id} started: agent-{} is working on “{title}” in the background{}. agent-devil checks it, then the user is asked before it is saved. \
          Tell the user in one short sentence; you'll see progress with agent_jobs.",
@@ -102,6 +114,8 @@ struct Job {
     title: String,
     brief: String,
     section: String,
+    /// agent-test: the project folder.
+    project: Option<std::path::PathBuf>,
 }
 
 async fn run_job(app: AppHandle, id: u64, agent: Agent, job: Job, settings: Settings, key: Option<String>, cancel: Arc<AtomicBool>) {
@@ -128,10 +142,16 @@ async fn run_job(app: AppHandle, id: u64, agent: Agent, job: Job, settings: Sett
 
 async fn work(app: &AppHandle, id: u64, agent: Agent, job: &Job, settings: &Settings, key: Option<String>, cancel: &Arc<AtomicBool>) -> Stage {
     let http = app.state::<BrainState>().http.clone();
-    let provider = make_provider(http, settings, key);
-    let tools: Vec<_> = app.state::<ToolState>().offered().into_iter().filter(|t| TEAM_TOOLS.contains(&t.name.as_str())).collect();
-    let io = AppIo { app: app.clone(), id, who: agent.label(), settings: settings.clone(), cancel: cancel.clone() };
-    match pipeline::produce(&*provider, agent, &job.brief, &tools, &io).await {
+    let provider = make_team_provider(http, settings, key);
+    let names = agent.tools();
+    let tools = app.state::<ToolState>().offered_for(&names);
+    let ctx = JobCtx::new(agent.label(), names, cancel.clone(), job.project.clone());
+    let io = AppIo { app: app.clone(), id, ctx, settings: settings.clone() };
+    let brief = match &job.project {
+        Some(p) => format!("{}\n\nProject folder: {}", job.brief, crate::tools::project::display(p)),
+        None => job.brief.clone(),
+    };
+    match pipeline::produce(&*provider, agent, &brief, &tools, &io).await {
         Err(JobError::Cancelled) => Stage::Cancelled,
         Err(JobError::Brain(e)) => Stage::Failed { why: e.to_string(), error: Some(e) },
         Ok(outcome) => {
@@ -150,15 +170,14 @@ async fn work(app: &AppHandle, id: u64, agent: Agent, job: &Job, settings: &Sett
 struct AppIo {
     app: AppHandle,
     id: u64,
-    who: &'static str,
+    ctx: JobCtx,
     settings: Settings,
-    cancel: Arc<AtomicBool>,
 }
 
 #[async_trait::async_trait]
 impl JobIo for AppIo {
     async fn tool(&self, call: &ToolCall) -> ToolResult {
-        job_call::run(&self.app, self.who, call, &self.cancel).await
+        job_call::run(&self.app, &self.ctx, call).await
     }
 
     fn stage(&self, stage: Stage) {
@@ -172,7 +191,7 @@ impl JobIo for AppIo {
     }
 
     fn cancelled(&self) -> bool {
-        self.cancel.load(Ordering::SeqCst)
+        self.ctx.cancel.load(Ordering::SeqCst)
     }
 }
 

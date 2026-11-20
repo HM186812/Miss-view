@@ -368,6 +368,14 @@ fn agy_event(v: &Value) -> Event {
                     let d = s(v, "/step_update/text_delta");
                     if d.is_empty() { Event::Ignore } else { Event::Text(d) }
                 }
+                // Antigravity reporting a failure (not a tool): pass its words on.
+                "error_message" => {
+                    let said = ["/step_update/error_message", "/step_update/error", "/step_update/message", "/step_update/text_delta", "/step_update/text"]
+                        .iter()
+                        .map(|p| s(v, p))
+                        .find(|t| !t.trim().is_empty());
+                    Event::Error(said.unwrap_or_else(|| super::super::tools::exec::truncate(&v.to_string(), 400)))
+                }
                 other => Event::Tool(other.to_string()),
             }
         }

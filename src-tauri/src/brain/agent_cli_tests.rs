@@ -90,6 +90,19 @@ fn agy_events() {
         p(r#"{"event":"step_update","step_update":{"step_index":1,"step_type":"planner_response","tool_calls":[{"name":"run_command"}]}}"#),
         Event::Tool("tool_calls".into())
     );
+    // An error step is a failure to report, not a tool to stop.
+    assert_eq!(
+        p(r#"{"event":"step_update","step_update":{"step_index":9,"step_type":"error_message","error_message":"context too long"}}"#),
+        Event::Error("context too long".into())
+    );
+    assert!(matches!(
+        p(r#"{"event":"step_update","step_update":{"step_index":9,"step_type":"error_message"}}"#),
+        Event::Error(e) if e.contains("error_message")
+    ));
+    assert_eq!(
+        p(r#"{"event":"step_update","step_update":{"step_index":3,"step_type":"run_command"}}"#),
+        Event::Tool("run_command".into())
+    );
     assert_eq!(
         p(r#"{"event":"step_update","step_update":{"step_index":1,"step_type":"tool_execution"}}"#),
         Event::Tool("tool_execution".into())

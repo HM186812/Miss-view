@@ -170,6 +170,15 @@ impl Settings {
     }
 }
 
+/// The adapter for the team's background jobs: plan CLIs wait longer for
+/// output (long reports after much reading); API brains are the same.
+pub fn make_team_provider(http: reqwest::Client, settings: &Settings, api_key: Option<String>) -> Box<dyn Provider> {
+    match agent_cli::Kind::from_id(&settings.provider) {
+        Some(kind) => Box::new(subscription::SubscriptionProvider::new(kind, settings.model.clone()).patient()),
+        None => make_provider(http, settings, api_key),
+    }
+}
+
 /// Build the adapter for these settings.
 pub fn make_provider(
     http: reqwest::Client,
@@ -177,7 +186,7 @@ pub fn make_provider(
     api_key: Option<String>,
 ) -> Box<dyn Provider> {
     if let Some(kind) = agent_cli::Kind::from_id(&settings.provider) {
-        return Box::new(subscription::SubscriptionProvider { kind, model: settings.model.clone() });
+        return Box::new(subscription::SubscriptionProvider::new(kind, settings.model.clone()));
     }
     if settings.is_anthropic() {
         Box::new(anthropic::Anthropic {

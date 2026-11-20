@@ -53,6 +53,10 @@ pub const SESSION_OK: &[&str] = &["list_windows", "read_window", "read_file", "l
 pub const TASK_OK: &[&str] =
     &["open_app", "screenshot", "click", "click_element", "type_text", "press_keys", "scroll", "drag", "list_windows", "read_window"];
 
+/// Tools only the team's tester gets (inside one approved project folder);
+/// Miss Viwe herself is never offered them.
+pub const TEAM_ONLY: &[&str] = &["project_files", "project_read", "run_check", "probe_url"];
+
 /// Fixed order: the list is part of the cached prompt prefix.
 pub const TOOLS: &[Tool] = &[
     Tool {
@@ -170,16 +174,18 @@ pub const TOOLS: &[Tool] = &[
         label: "ສົ່ງວຽກໃຫ້ທີມ",
         description: "Give a bigger piece of work to one of your team, who does it in the background while you keep talking: \
                       dev = code, web pages, apps, technical plans; design = UI/UX, design systems, SVG drawings; \
-                      creative = story plots, screenplays, novels, songs; research = looking things up (news, web pages, the knowledge base). \
-                      A critic checks the work, then the user is asked before it is saved. Use only when the user asks for such work; \
+                      creative = story plots, screenplays, novels, songs; research = looking things up (news, web pages, the knowledge base); \
+                      test = testing a software project in a folder on this computer (reads its code, runs its tests, checks its running web app or API) \
+                      and reporting the problems. A critic checks the work, then the user is asked before it is saved. Use only when the user asks for such work; \
                       tell them it has started. The brief must hold everything needed: your team doesn't see this chat or your memories.",
         schema: || {
             obj(
                 json!({
-                    "agent": { "type": "string", "enum": ["dev", "design", "creative", "research"] },
+                    "agent": { "type": "string", "enum": ["dev", "design", "creative", "research", "test"] },
                     "title": { "type": "string", "description": "A few words naming the work, in the user's language" },
-                    "brief": { "type": "string", "description": "What to make, for whom, length, style, language (Lao unless asked otherwise), facts to use" },
-                    "section": section_schema()
+                    "brief": { "type": "string", "description": "What to make, for whom, length, style, language (Lao unless asked otherwise), facts to use; for test: what to test and how the app is started or where it runs (e.g. http://localhost:5173)" },
+                    "section": section_schema(),
+                    "project": { "type": "string", "description": "test only: the project's folder, full path (e.g. D:\\code\\shop-app)" }
                 }),
                 &["agent", "title", "brief", "section"],
             )
@@ -191,6 +197,55 @@ pub const TOOLS: &[Tool] = &[
         label: "ເບິ່ງວຽກຂອງທີມ",
         description: "See the work your team is doing or has done this session (who, what, how far along).",
         schema: || obj(json!({}), &[]),
+    },
+    // The tester's tools (TEAM_ONLY: never offered to Miss Viwe herself).
+    Tool {
+        name: "project_files",
+        level: Level::Ask,
+        label: "ອ່ານໂຟນເດີໂປຣເຈັກ",
+        description: "List the files of the project you are testing (built and downloaded folders like node_modules and target are skipped).",
+        schema: || obj(json!({ "path": { "type": "string", "description": "A subfolder inside the project; leave out for the whole project" } }), &[]),
+    },
+    Tool {
+        name: "project_read",
+        level: Level::Ask,
+        label: "ອ່ານໄຟລ໌ໂປຣເຈັກ",
+        description: "Read one file of the project you are testing (code, config, docs). Long files come a slice at a time: use start_line for the next part.",
+        schema: || {
+            obj(
+                json!({
+                    "path": { "type": "string", "description": "Path inside the project, e.g. src\\App.tsx" },
+                    "start_line": { "type": "integer", "minimum": 1, "description": "First line to read; default 1" }
+                }),
+                &["path"],
+            )
+        },
+    },
+    Tool {
+        name: "run_check",
+        level: Level::Ask,
+        label: "ແລ່ນ test",
+        description: "Run one test, lint, type-check or build command in the project folder and get its exit code and output. \
+                      Only these work: npm test · npm run test|lint|typecheck|type-check|build|check · npx tsc --noEmit · npx vitest run · \
+                      cargo test|check|clippy (flags: --lib --all --workspace --all-targets --quiet --release) · pytest · python -m pytest · go test ./... · dotnet test. \
+                      Look at the project's files first to pick the right ones.",
+        schema: || obj(json!({ "command": { "type": "string", "description": "Exactly one command from the list" } }), &["command"]),
+    },
+    Tool {
+        name: "probe_url",
+        level: Level::Ask,
+        label: "ກວດເວັບ/API",
+        description: "Send a GET or HEAD request to a web app or API, also one running on this computer (http://localhost:…), \
+                      and get the status, time, main headers and the body as text. Only reads: no POST, no forms, no logins.",
+        schema: || {
+            obj(
+                json!({
+                    "url": { "type": "string", "description": "Full http(s) link, e.g. http://localhost:5173/api/health" },
+                    "method": { "type": "string", "enum": ["GET", "HEAD"], "description": "Default GET" }
+                }),
+                &["url"],
+            )
+        },
     },
     Tool {
         name: "open_app",

@@ -11,6 +11,8 @@
 pub mod catalog;
 pub mod exec;
 pub mod job_call;
+pub mod project;
+pub mod run_check;
 mod validate;
 pub mod web;
 mod commands;
@@ -147,7 +149,7 @@ impl ToolState {
     /// Tool definitions to send this turn: everything not switched off.
     pub fn offered(&self) -> Vec<ToolSpec> {
         let s = self.settings.lock().unwrap();
-        catalog::TOOLS.iter().filter(|t| s.mode(t) != Mode::Off).map(catalog::Tool::spec).collect()
+        catalog::TOOLS.iter().filter(|t| s.mode(t) != Mode::Off && !catalog::TEAM_ONLY.contains(&t.name)).map(catalog::Tool::spec).collect()
     }
 
     /// A screen task was approved in this message (more rounds allowed).

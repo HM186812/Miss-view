@@ -181,3 +181,166 @@ async fn cancel_and_brain_errors_end_the_job_body() {
     let io = FakeIo::default();
     assert!(matches!(produce(&brain, Agent::Dev, "ເວັບ", &[], &io).await, Err(JobError::Brain(_))));
 }
+
+/// Tools for a real run: fetch_url reads the web for real, notes are empty.
+struct RealIo {
+    log: Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl JobIo for RealIo {
+    async fn tool(&self, call: &ToolCall) -> ToolResult {
+        let input = call.input.clone().unwrap_or_default();
+        self.log.lock().unwrap().push(format!("tool {} {}", call.name, input));
+        let r = match call.name.as_str() {
+            "fetch_url" => {
+                let url = input.get("url").and_then(|u| u.as_str()).unwrap_or("").to_string();
+                tauri::async_runtime::spawn_blocking(move || crate::tools::web::fetch(&url)).await.unwrap()
+            }
+            _ => Ok("No notes found.".to_string()),
+        };
+        let (text, is_error) = match r {
+            Ok(t) => (t, false),
+            Err(e) => (e, true),
+        };
+        ToolResult { call_id: call.id.clone(), text, image: None, is_error }
+    }
+    fn stage(&self, stage: Stage) {
+        println!("[stage] {stage:?}");
+        self.log.lock().unwrap().push(format!("{stage:?}"));
+    }
+    fn usage(&self, _u: &Usage) {}
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// A real research job through the whole pipeline on a plan CLI (uses its quota, reads the web):
+/// $env:CLI="antigravity"; $env:MODEL="default"; cargo test --lib real_team_job -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_team_job() {
+    use crate::brain::agent_cli::Kind;
+    let kind = Kind::from_id(&std::env::var("CLI").unwrap_or_else(|_| "antigravity".into())).expect("CLI id");
+    let model = std::env::var("MODEL").unwrap_or_else(|_| "default".into());
+    let brain = crate::brain::subscription::SubscriptionProvider::new(kind, model).patient();
+    let tools: Vec<ToolSpec> = ["fetch_url", "search_notes"].iter().map(|n| crate::tools::catalog::find(n).unwrap().spec()).collect();
+    let io = RealIo { log: Mutex::new(Vec::new()) };
+    let brief = "Read https://www.rust-lang.org/ and write a short Lao note (5 bullet points) on what Rust is and why people use it, \
+                 with the link as the source.";
+    let started = std::time::Instant::now();
+    let out = tauri::async_runtime::block_on(produce(&brain, Agent::Research, brief, &tools, &io));
+    println!("\n=== {:?} s ===\n{:#?}", started.elapsed().as_secs(), out);
+    println!("{:#?}", io.log.lock().unwrap());
+    let out = out.expect("the job should finish");
+    assert!(io.log.lock().unwrap().iter().any(|l| l.starts_with("tool fetch_url")), "research should read the page");
+    assert!(out.draft.contains("rust-lang.org"), "the source link should be in the note");
+    assert!(verify::check(&out.draft).is_empty(), "the final draft passes the verifier");
+}
+
+#[test]
+fn the_tester_gets_more_tool_rounds() {
+    tauri::async_runtime::block_on(async {
+        let rounds = TOOL_ROUNDS + 4;
+        let mut script: Vec<_> = (0..rounds).map(|_| Ok(tool("project_read", json!({ "path": "src/main.ts" })))).collect();
+        script.push(Ok(text("# ລາຍງານ test\n\n| check | result |\n|---|---|\n| npm test | ✅ |\n\nບໍ່ພົບບັນຫາ.")));
+        script.push(Ok(text(PASS)));
+        let brain = Scripted::new(script);
+        let io = FakeIo::default();
+        let specs: Vec<ToolSpec> = Agent::Test.tools().iter().map(|n| crate::tools::catalog::find(n).unwrap().spec()).collect();
+        let out = produce(&brain, Agent::Test, "ທົດສອບໂປຣເຈັກ", &specs, &io).await.unwrap();
+        assert_eq!(io.calls.lock().unwrap().len(), rounds, "not cut at the research limit");
+        assert!(out.draft.contains("ລາຍງານ test"));
+        assert!(brain.asked()[0].system_stable.contains("evidence") && brain.asked()[0].tools.iter().any(|t| t.name == "run_check"));
+    });
+}
+
+/// The tester's tools for a real run on this repository (no cards: the test runs them directly).
+struct RealTesterIo {
+    root: std::path::PathBuf,
+    log: Mutex<Vec<String>>,
+}
+
+#[async_trait::async_trait]
+impl JobIo for RealTesterIo {
+    async fn tool(&self, call: &ToolCall) -> ToolResult {
+        let input = call.input.clone().unwrap_or_default();
+        let s = |k: &str| input.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        println!("[tool] {} {}", call.name, input);
+        self.log.lock().unwrap().push(format!("{} {}", call.name, input));
+        let root = self.root.clone();
+        let r = match call.name.as_str() {
+            "project_files" => crate::tools::project::list(&root, &s("path")),
+            "project_read" => crate::tools::project::read(&root, &s("path"), input.get("start_line").and_then(|v| v.as_u64()).unwrap_or(1) as usize),
+            // Frontend only in this run: cargo would take minutes.
+            "run_check" if s("command").starts_with("cargo") => Err("not allowed in this run (frontend only)".into()),
+            "run_check" => crate::tools::run_check::run(&root, &s("command"), &AtomicBool::new(false)).await,
+            "probe_url" => Err("could not connect: is the app running on that address and port?".into()),
+            _ => Ok("Nothing found.".into()),
+        };
+        let (text, is_error) = match r {
+            Ok(t) => (t, false),
+            Err(e) => (e, true),
+        };
+        ToolResult { call_id: call.id.clone(), text, image: None, is_error }
+    }
+    fn stage(&self, stage: Stage) {
+        println!("[stage] {stage:?}");
+    }
+    fn usage(&self, _u: &Usage) {}
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+/// agent-test on this repository's frontend with a plan CLI (uses its quota, runs tsc and vitest):
+/// $env:CLI="antigravity"; cargo test --lib real_tester_job -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_tester_job() {
+    use crate::brain::agent_cli::Kind;
+    let kind = Kind::from_id(&std::env::var("CLI").unwrap_or_else(|_| "antigravity".into())).expect("CLI id");
+    let model = std::env::var("MODEL").unwrap_or_else(|_| "default".into());
+    let brain = crate::brain::subscription::SubscriptionProvider::new(kind, model).patient();
+    let home = std::path::PathBuf::from(std::env::var("USERPROFILE").unwrap());
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_string_lossy().into_owned();
+    let root = crate::tools::project::check_root(&repo, &home).unwrap();
+    let tools: Vec<ToolSpec> = Agent::Test.tools().iter().map(|n| crate::tools::catalog::find(n).unwrap().spec()).collect();
+    let io = RealTesterIo { root: root.clone(), log: Mutex::new(Vec::new()) };
+    let brief = format!(
+        "Test the frontend of this Tauri + React app (the src/ folder only; skip src-tauri and cargo). \
+         Run the type-check and the unit tests, read the chat code where it looks risky, and report.\n\nProject folder: {}",
+        crate::tools::project::display(&root)
+    );
+    let started = std::time::Instant::now();
+    let out = tauri::async_runtime::block_on(produce(&brain, Agent::Test, &brief, &tools, &io));
+    println!("\n=== {} s ===", started.elapsed().as_secs());
+    match &out {
+        Ok(o) => println!("fixes: {} · open: {:?}\n\n{}", o.fixes, o.problems_left, o.draft),
+        Err(e) => println!("{e:?}"),
+    }
+    let out = out.expect("the job should finish");
+    let log = io.log.lock().unwrap();
+    assert!(log.iter().any(|l| l.starts_with("run_check")), "it should run something");
+    assert!(log.iter().any(|l| l.starts_with("project_")), "it should read the project");
+    assert!(out.draft.contains('|'), "the summary table");
+}
+
+#[test]
+fn old_tool_results_are_shortened_new_ones_kept() {
+    let long = "x".repeat(10_000);
+    let result = |t: &str| {
+        let mut m = Msg::new(Role::User, "");
+        m.results.push(ToolResult { call_id: "c".into(), text: t.into(), image: None, is_error: false });
+        m
+    };
+    let run_output = format!("Ran `npm test` in C:/p — exit code 1\n{long}");
+    let mut msgs = vec![Msg::new(Role::User, "brief"), result(&long), result(&run_output), result(&long), result(&long)];
+    compact_old_results(&mut msgs);
+    assert!(msgs[1].results[0].text.chars().count() < OLD_RESULT_CHARS + 200 && msgs[1].results[0].text.contains("shortened"));
+    let kept_run = msgs[2].results[0].text.chars().count();
+    assert!(kept_run > OLD_RESULT_CHARS * 3 && kept_run < 10_000, "test output keeps more: {kept_run}");
+    assert_eq!(msgs[3].results[0].text, long, "the last two rounds stay whole");
+    assert_eq!(msgs[4].results[0].text, long);
+    assert_eq!(msgs[0].content, "brief");
+}

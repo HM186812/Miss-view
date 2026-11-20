@@ -130,7 +130,7 @@ fn real_cli_sees_a_picture() {
     let mut turn = Msg::new(Role::User, "Describe the attached picture in one short English sentence. If you see no picture, say NO PICTURE.");
     turn.images = vec![ImageData { media_type: "image/png".into(), base64: base64::engine::general_purpose::STANDARD.encode(png) }];
     let req = ChatRequest { system_stable: "You are a helpful friend.".into(), system_memory: String::new(), messages: vec![turn], max_tokens: 300, tools: Vec::new() };
-    let p = crate::brain::subscription::SubscriptionProvider { kind, model };
+    let p = crate::brain::subscription::SubscriptionProvider::new(kind, model);
     let reply = tauri::async_runtime::block_on(p.chat(req, &|c| print!("{c}"))).unwrap();
     println!("\n{:?}", reply.usage);
     assert!(!reply.text.contains("NO PICTURE"), "{}", reply.text);

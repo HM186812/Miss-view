@@ -65,6 +65,18 @@ fn offered_tools_skip_disabled_ones() {
 }
 
 #[test]
+fn the_testers_tools_are_never_offered_to_her() {
+    let st = ToolState::new(std::env::temp_dir().join("mv-tools-test.jsonl"), ToolSettings::default());
+    let names: Vec<String> = st.offered().into_iter().map(|t| t.name).collect();
+    for t in catalog::TEAM_ONLY {
+        assert!(!names.contains(&t.to_string()), "{t} offered to Miss Viwe");
+    }
+    let tester: Vec<String> = st.offered_for(&["run_check", "probe_url", "get_news"]).into_iter().map(|t| t.name).collect();
+    assert_eq!(tester, ["get_news", "run_check", "probe_url"]);
+    assert!(!catalog::SESSION_OK.iter().any(|t| catalog::TEAM_ONLY.contains(t)), "no 'allow until the app closes' for them");
+}
+
+#[test]
 fn describes_calls_in_words() {
     assert_eq!(describe("open_website", &json!({ "url": "https://youtube.com" })), "ເປີດເວັບໄຊ: https://youtube.com");
     assert_eq!(describe("click", &json!({ "x": 10.4, "y": 20, "double": true })), "ຄລິກເມົາສ໌: (10, 20) ×2");

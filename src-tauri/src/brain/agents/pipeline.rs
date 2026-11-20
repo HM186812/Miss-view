@@ -94,8 +94,9 @@ async fn draft(
     };
     let mut rounds = 0;
     loop {
+        compact_old_results(&mut req.messages);
         let reply = ask(provider, &req, io).await?;
-        if reply.calls.is_empty() || rounds >= TOOL_ROUNDS {
+        if reply.calls.is_empty() || rounds >= agent.tool_rounds() {
             return Ok(ReplyFilter::clean(&reply.text).0);
         }
         rounds += 1;
@@ -116,10 +117,33 @@ async fn draft(
             return Err(JobError::Cancelled);
         }
         req.messages.push(results);
-        if rounds == TOOL_ROUNDS {
+        if rounds == agent.tool_rounds() {
             // Last round: write the piece with what was found.
             req.tools.clear();
             req.messages.push(Msg::new(Role::User, "No more tools now: deliver the finished piece."));
+        }
+    }
+}
+
+/// Tool results the model has already seen this many rounds ago get shortened.
+const KEEP_FULL_ROUNDS: usize = 2;
+/// What is left of an older result.
+pub const OLD_RESULT_CHARS: usize = 1_200;
+
+/// Keep the prompt small as tools pile up (plan CLIs resend the whole job
+/// every round): results older than the last KEEP_FULL_ROUNDS rounds keep
+/// only their start, with a note that they can be read again.
+pub fn compact_old_results(messages: &mut [Msg]) {
+    let with_results: Vec<usize> = messages.iter().enumerate().filter(|(_, m)| !m.results.is_empty()).map(|(i, _)| i).collect();
+    let old = with_results.len().saturating_sub(KEEP_FULL_ROUNDS);
+    for &i in &with_results[..old] {
+        for r in &mut messages[i].results {
+            // Test command output is evidence for the report: keep more of it.
+            let keep = if r.text.starts_with("Ran `") { OLD_RESULT_CHARS * 4 } else { OLD_RESULT_CHARS };
+            if r.text.chars().count() > keep + 100 {
+                let start: String = r.text.chars().take(keep).collect();
+                r.text = format!("{start}\n… (shortened to keep the job small: call the tool again if you need the rest; your notes so far still stand)");
+            }
         }
     }
 }

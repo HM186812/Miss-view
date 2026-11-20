@@ -67,6 +67,7 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
             ctx.app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())?;
             text(format!("opened YouTube search: {url}"))
         }
+        "project_files" | "project_read" | "run_check" | "probe_url" => Err("this tool is only for the team's tester".into()),
         "fetch_url" => text(super::web::fetch(s(input, "url"))?),
         "dispatch_agent" => text(crate::brain::agents::dispatch(ctx.app, input)?),
         "agent_jobs" => text(crate::brain::agents::jobs_text(ctx.app)),

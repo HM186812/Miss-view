@@ -17,6 +17,23 @@ const QUIET_SECS: u64 = 180;
 pub struct SubscriptionProvider {
     pub kind: Kind,
     pub model: String,
+    /// No output for this long = give up.
+    quiet: Duration,
+}
+
+/// Background team jobs write long pieces after reading a lot: they may think longer.
+const TEAM_QUIET_SECS: u64 = 480;
+
+impl SubscriptionProvider {
+    pub fn new(kind: Kind, model: impl Into<String>) -> Self {
+        Self { kind, model: model.into(), quiet: Duration::from_secs(QUIET_SECS) }
+    }
+
+    /// For the team (brain::agents): waits up to TEAM_QUIET_SECS for output.
+    pub fn patient(mut self) -> Self {
+        self.quiet = Duration::from_secs(TEAM_QUIET_SECS);
+        self
+    }
 }
 
 #[async_trait::async_trait]
@@ -48,7 +65,7 @@ impl Provider for SubscriptionProvider {
                 model: agent_cli::model_arg(&self.model),
                 text: stdin,
                 images: images.into_iter().cloned().collect(),
-                quiet: Duration::from_secs(QUIET_SECS),
+                quiet: self.quiet,
             };
             super::agy_acp::run(&run, on_chunk).await?
         } else {
@@ -63,7 +80,7 @@ impl Provider for SubscriptionProvider {
                     Kind::Antigravity => {}
                 }
             }
-            let run = Run { kind: self.kind, program, args, env, dir: dir.0.clone(), stdin, quiet: Duration::from_secs(QUIET_SECS) };
+            let run = Run { kind: self.kind, program, args, env, dir: dir.0.clone(), stdin, quiet: self.quiet };
             run_cli(&run, on_chunk).await?
         };
         if !has_tools {
@@ -310,7 +327,7 @@ mod tests {
     #[ignore]
     fn real_codex_cli() {
         use crate::brain::{Msg, Provider, Role};
-        let p = SubscriptionProvider { kind: Kind::CodexCli, model: "default".into() };
+        let p = SubscriptionProvider::new(Kind::CodexCli, "default");
         let req = ChatRequest {
             system_stable: "Reply in Lao, one short sentence.".into(),
             system_memory: String::new(),

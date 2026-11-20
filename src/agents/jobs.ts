@@ -16,7 +16,7 @@ export type Stage =
 /** One of the team's background jobs (brain/agents/mod.rs JobView). */
 export interface Job {
   id: number;
-  agent: "dev" | "design" | "creative" | "research";
+  agent: "dev" | "design" | "creative" | "research" | "test";
   /** "ທີມສ້າງສັນ", … */
   label: string;
   title: string;
