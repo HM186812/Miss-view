@@ -15,6 +15,7 @@ export function PlanAccount({ provider }: { provider: string }) {
   const [googleList, setGoogleList] = useState<GoogleAccount[]>([]);
   const [busy, setBusy] = useState<"login" | "logout" | "switch" | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  const [authCode, setAuthCode] = useState("");
   const [confirmOut, setConfirmOut] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -48,6 +49,7 @@ export function PlanAccount({ provider }: { provider: string }) {
   async function login(switching: boolean) {
     setMsg(null);
     setUrl(null);
+    setAuthCode("");
     setConfirmOut(false);
     setBusy("login");
     try {
@@ -63,6 +65,19 @@ export function PlanAccount({ provider }: { provider: string }) {
     } finally {
       setBusy(null);
       setUrl(null);
+      setAuthCode("");
+    }
+  }
+
+  async function sendAuthCode() {
+    const c = authCode.trim();
+    if (!c) return;
+    try {
+      await planAccount.submitCode(c);
+      setAuthCode("");
+      setMsg("ສົ່ງລະຫັດແລ້ວ, ກຳລັງຢືນຢັນ…");
+    } catch (e) {
+      setMsg(String(e));
     }
   }
 
@@ -170,12 +185,35 @@ export function PlanAccount({ provider }: { provider: string }) {
       )}
 
       {busy === "login" && url && (
-        <span className="muted url-hint">
-          browser ບໍ່ເປີດເອງບໍ?{" "}
-          <button type="button" className="link" onClick={() => openUrl(url).catch(() => {})}>
-            ເປີດໜ້າ login
-          </button>
-        </span>
+        <>
+          <span className="muted url-hint">
+            browser ບໍ່ເປີດເອງບໍ?{" "}
+            <button type="button" className="link" onClick={() => openUrl(url).catch(() => {})}>
+              ເປີດໜ້າ login
+            </button>
+          </span>
+          {isGoogle && (
+            <div className="google-code-row">
+              <input
+                type="text"
+                value={authCode}
+                onChange={(e) => setAuthCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    sendAuthCode();
+                  }
+                }}
+                placeholder="ຖ້າໜ້າເວັບໃຫ້ລະຫັດ (code), ວາງໃສ່ນີ້…"
+                spellCheck={false}
+                aria-label="ລະຫັດຢືນຢັນ Google OAuth"
+              />
+              <button type="button" className="secondary" disabled={!authCode.trim()} onClick={sendAuthCode}>
+                ຢືນຢັນ
+              </button>
+            </div>
+          )}
+        </>
       )}
 
       {acct?.installed && (

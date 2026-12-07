@@ -18,6 +18,7 @@ Things Miss Viwe should always remember about you. Edit freely: one fact per lin
 pub struct Memory {
     pub(super) db: Connection,
     memories_path: PathBuf,
+    backup_dir: Option<PathBuf>,
 }
 
 pub(super) fn role_str(r: Role) -> &'static str {
@@ -78,7 +79,48 @@ impl Memory {
         super::chats::migrate(&db)?;
         super::checkpoint::migrate(&db)?;
         super::patterns::migrate(&db)?;
-        Ok(Self { db, memories_path: dir.join("memories.md") })
+        Ok(Self { db, memories_path: dir.join("memories.md"), backup_dir: None })
+    }
+
+    /// Configure an external backup folder (e.g. `Documents\Miss Viwe\.backup`)
+    /// so chat history and `memories.md` survive app reinstalls/uninstalls.
+    pub fn set_backup_dir(&mut self, dir: PathBuf) {
+        self.backup_dir = Some(dir);
+        let _ = self.backup_now();
+    }
+
+    /// Snapshot `memory.db` (via SQLite `VACUUM INTO`) and `memories.md` into the
+    /// external backup folder whenever the database has real chat/message data.
+    pub fn backup_now(&self) -> Result<(), String> {
+        let Some(ref bdir) = self.backup_dir else { return Ok(()) };
+        self.backup_to(bdir)
+    }
+
+    pub fn backup_to(&self, backup_dir: &Path) -> Result<(), String> {
+        let has_data: bool = self
+            .db
+            .query_row("SELECT (SELECT COUNT(*) FROM chats) + (SELECT COUNT(*) FROM messages)", [], |r| r.get::<_, i64>(0))
+            .unwrap_or(0)
+            > 0;
+        std::fs::create_dir_all(backup_dir).map_err(|e| e.to_string())?;
+        if has_data {
+            let tmp = backup_dir.join("memory.db.tmp");
+            let dst = backup_dir.join("memory.db");
+            let _ = std::fs::remove_file(&tmp);
+            self.db
+                .execute("VACUUM INTO ?1", params![tmp.to_string_lossy().as_ref()])
+                .map_err(|e| e.to_string())?;
+            if dst.exists() {
+                let _ = std::fs::remove_file(&dst);
+            }
+            std::fs::rename(&tmp, &dst).map_err(|e| e.to_string())?;
+        }
+        if let Ok(text) = std::fs::read_to_string(&self.memories_path) {
+            if !facts(&text).is_empty() {
+                let _ = std::fs::write(backup_dir.join("memories.md"), text);
+            }
+        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -88,13 +130,13 @@ impl Memory {
         super::chats::migrate(&db).unwrap();
         super::checkpoint::migrate(&db).unwrap();
         super::patterns::migrate(&db).unwrap();
-        Self { db, memories_path: dir.join("memories.md") }
+        Self { db, memories_path: dir.join("memories.md"), backup_dir: None }
     }
 
     /// Wrap a test database that was set up by hand.
     #[cfg(test)]
     pub fn from_db(db: Connection) -> Self {
-        Self { db, memories_path: std::env::temp_dir().join("memories.md") }
+        Self { db, memories_path: std::env::temp_dir().join("memories.md"), backup_dir: None }
     }
 
     pub(super) fn get_kv(&self, key: &str) -> Option<String> {
@@ -119,6 +161,7 @@ impl Memory {
             "INSERT INTO usage (ts, provider, model, input, output, cache_read, cache_write) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             rusqlite::params![now, provider, model, u.input as i64, u.output as i64, u.cache_read as i64, u.cache_write as i64],
         )?;
+        let _ = self.backup_now();
         self.db.execute("DELETE FROM usage WHERE ts < ?1", [now - 120 * 86_400])?;
         Ok(())
     }
@@ -306,5 +349,71 @@ mod tests {
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(text.contains("ສົມພອນ") && !text.contains("Vios"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn backs_up_and_restores_memory_db_automatically() {
+        let root = std::env::temp_dir().join(format!("viwe-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let data = root.join("appdata");
+        let backup = root.join("backup");
+
+        // Create a real DB with a message + memory fact and back it up.
+        {
+            let mut m = Memory::open(&data).unwrap();
+            let cid = m.current_chat();
+            m.db.execute("INSERT INTO messages (role, content, chat_id) VALUES ('user', 'ສະບາຍດີ', ?1)", params![cid]).unwrap();
+            std::fs::write(data.join("memories.md"), "# Memories\n- ຊື່ ສົມພອນ\n").unwrap();
+            m.set_backup_dir(backup.clone());
+        }
+        assert!(backup.join("memory.db").is_file());
+        assert!(backup.join("memories.md").is_file());
+
+        // Simulate NSIS uninstall wiping appdata completely.
+        std::fs::remove_dir_all(&data).unwrap();
+        restore_from_backup_if_empty(&data, &backup);
+        let restored = Memory::open(&data).unwrap();
+        let count: i64 = restored.db.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1);
+        assert!(std::fs::read_to_string(data.join("memories.md")).unwrap().contains("ສົມພອນ"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+/// Before opening `memory.db` on startup: if `data_dir/memory.db` is missing or
+/// completely empty (e.g. after a reinstall) and `backup_dir/memory.db` exists,
+/// restore both `memory.db` and `memories.md` automatically.
+pub fn restore_from_backup_if_empty(data_dir: &Path, backup_dir: &Path) {
+    let b_db = backup_dir.join("memory.db");
+    if b_db.is_file() && std::fs::metadata(&b_db).map(|m| m.len()).unwrap_or(0) > 0 {
+        let d_db = data_dir.join("memory.db");
+        let needs_restore = if !d_db.is_file() {
+            true
+        } else {
+            Connection::open(&d_db)
+                .ok()
+                .and_then(|c| {
+                    let chats: i64 = c.query_row("SELECT COUNT(*) FROM chats", [], |r| r.get(0)).unwrap_or(0);
+                    let msgs: i64 = c.query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap_or(0);
+                    Some(chats == 0 && msgs == 0)
+                })
+                .unwrap_or(false)
+        };
+        if needs_restore {
+            let _ = std::fs::create_dir_all(data_dir);
+            let _ = std::fs::remove_file(data_dir.join("memory.db-wal"));
+            let _ = std::fs::remove_file(data_dir.join("memory.db-shm"));
+            let _ = std::fs::copy(&b_db, &d_db);
+        }
+    }
+    let b_mem = backup_dir.join("memories.md");
+    if b_mem.is_file() {
+        let d_mem = data_dir.join("memories.md");
+        let current_empty = std::fs::read_to_string(&d_mem).map(|s| facts(&s).is_empty()).unwrap_or(true);
+        if current_empty {
+            let _ = std::fs::create_dir_all(data_dir);
+            let _ = std::fs::copy(&b_mem, &d_mem);
+        }
     }
 }

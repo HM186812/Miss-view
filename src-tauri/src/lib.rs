@@ -185,6 +185,7 @@ pub fn run() {
             brain::accounts::plan_account,
             brain::accounts::plan_login,
             brain::accounts::plan_login_cancel,
+            brain::accounts::plan_login_code,
             brain::accounts::plan_logout,
             brain::accounts::google_accounts,
             brain::accounts::google_account_switch,
@@ -219,7 +220,14 @@ pub fn run() {
         })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
-            let memory = brain::memory::Memory::open(&dir)?;
+            let backup_dir = tools::notes_root(app.handle()).ok().map(|r| r.join(".backup"));
+            if let Some(ref bdir) = backup_dir {
+                brain::memory::restore_from_backup_if_empty(&dir, bdir);
+            }
+            let mut memory = brain::memory::Memory::open(&dir)?;
+            if let Some(bdir) = backup_dir {
+                memory.set_backup_dir(bdir);
+            }
             app.manage(BrainState::new(memory));
             app.manage(docs::DocState::default());
             app.manage(brain::agents::AgentState::default());

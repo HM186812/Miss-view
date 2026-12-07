@@ -8,10 +8,12 @@ use super::agent_cli::{self, Kind};
 use serde::Serialize;
 use serde_json::Value;
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tauri_plugin_opener::OpenerExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 /// A sign-in left open in the browser this long is given up.
 const LOGIN_SECS: u64 = 600;
@@ -30,6 +32,7 @@ pub struct AccountStatus {
 #[derive(Default)]
 pub struct LoginState {
     cancel: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    code_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
 }
 
 fn kind(provider: &str) -> Result<Kind, String> {
@@ -227,6 +230,26 @@ pub fn extract_agy_log_email(text: &str) -> Option<String> {
     None
 }
 
+/// Query Google's userinfo endpoint using the live `access_token` inside `agy.exe`'s
+/// Windows Credential Manager entry so we always get the authoritative email of the
+/// token that actually signed in (never guessing from stale `~/.gemini` files).
+async fn fetch_google_email_from_keyring() -> Option<String> {
+    let secret = super::agy_home::read_agy_keyring()?;
+    let token = super::agy_home::extract_access_token(&secret)?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(6)).build().ok()?;
+    let resp = client
+        .get("https://www.googleapis.com/oauth2/v2/userinfo")
+        .bearer_auth(&token)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let v: Value = resp.json().await.ok()?;
+    first_str(&v, &["/email"])
+}
+
 async fn status(k: Kind) -> AccountStatus {
     if agent_cli::program(k).is_none() {
         return AccountStatus { method: "none".into(), ..Default::default() };
@@ -235,7 +258,13 @@ async fn status(k: Kind) -> AccountStatus {
         if !super::agy_home::has_live_keyring() {
             return AccountStatus { installed: true, method: "none".into(), ..Default::default() };
         }
-        let email = super::agy_home::current_active_email();
+        let mut email = super::agy_home::current_active_email();
+        if email.is_none() {
+            if let Some(live_email) = fetch_google_email_from_keyring().await {
+                let _ = super::agy_home::save_logged_in_account(Some(&live_email));
+                email = Some(live_email);
+            }
+        }
         return AccountStatus {
             installed: true,
             logged_in: true,
@@ -310,9 +339,10 @@ pub async fn plan_login(app: AppHandle, state: State<'_, LoginState>, provider: 
 }
 
 /// Sign in to Antigravity by clearing `agy.exe`'s Windows Credential Manager
-/// entry (`gemini:antigravity`), launching `agy --log-file <tmp> models` so
-/// `agy.exe` triggers its real Google OAuth browser flow, and saving the new
-/// keyring token into Miss Viwe's per-account keyring store.
+/// entry (`gemini:antigravity`), launching `agy --log-file <tmp> -p hi` so
+/// `agy.exe` starts its interactive OAuth flow, auto-opening the browser with
+/// `prompt=select_account` (and optional `login_hint`), supporting both
+/// automatic callback and pasted auth code, and saving the new keyring token.
 async fn login_antigravity(
     app: AppHandle,
     state: State<'_, LoginState>,
@@ -334,13 +364,32 @@ async fn login_antigravity(
     ));
     let log_str = log_file.to_string_lossy().into_owned();
 
-    let mut cmd = command(Kind::Antigravity, &["--log-file", &log_str, "models"])?;
+    let mut cmd = command(Kind::Antigravity, &["--log-file", &log_str, "-p", "hi"])?;
+    cmd.stdin(Stdio::piped());
     cmd.envs(super::agy_home::env(&home));
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+
     let (tx, mut rx) = tokio::sync::oneshot::channel();
     if let Ok(mut c) = state.cancel.lock() {
         *c = Some(tx);
     }
+    let (code_tx, mut code_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    if let Ok(mut c) = state.code_tx.lock() {
+        *c = Some(code_tx);
+    }
+    if let Some(mut stdin) = child.stdin.take() {
+        tokio::spawn(async move {
+            while let Some(code) = code_rx.recv().await {
+                let line = format!("{}\n", code.trim());
+                if stdin.write_all(line.as_bytes()).await.is_err() {
+                    break;
+                }
+                let _ = stdin.flush().await;
+            }
+        });
+    }
+
+    let browser_opened = Arc::new(AtomicBool::new(false));
     for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
         child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)]
     .into_iter()
@@ -348,32 +397,39 @@ async fn login_antigravity(
     {
         let app = app.clone();
         let hint = login_hint.clone();
+        let opened = browser_opened.clone();
         tokio::spawn(async move {
             let mut lines = BufReader::new(stream).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 if let Some(url) = find_url(&line) {
                     let forced = force_select_account_with_hint(&url, hint.as_deref());
-                    let _ = app.emit("plan-login-url", forced);
+                    let _ = app.emit("plan-login-url", &forced);
+                    if !opened.swap(true, Ordering::SeqCst) {
+                        let _ = app.opener().open_url(&forced, None::<&str>);
+                    }
                 }
             }
         });
     }
 
-    // Also watch the log file for OAuth URLs (in case agy logs the URL there)
-    // and wait until `gemini:antigravity` appears in Windows Credential Manager.
+    // Watch until `gemini:antigravity` appears in Windows Credential Manager,
+    // then give agy a brief moment to flush the authenticated email into the log.
     let log_for_wait = log_file.clone();
     let app_for_log = app.clone();
     let hint_for_log = login_hint.clone();
+    let opened_for_log = browser_opened.clone();
     let wait_signed_in = async {
-        let mut emitted_url = false;
         loop {
             if let Ok(text) = std::fs::read_to_string(&log_for_wait) {
-                if !emitted_url {
+                if !opened_for_log.load(Ordering::SeqCst) {
                     for line in text.lines() {
                         if line.contains("accounts.google.com") {
                             if let Some(url) = find_url(line) {
-                                emitted_url = true;
-                                let _ = app_for_log.emit("plan-login-url", force_select_account_with_hint(&url, hint_for_log.as_deref()));
+                                let forced = force_select_account_with_hint(&url, hint_for_log.as_deref());
+                                let _ = app_for_log.emit("plan-login-url", &forced);
+                                if !opened_for_log.swap(true, Ordering::SeqCst) {
+                                    let _ = app_for_log.opener().open_url(&forced, None::<&str>);
+                                }
                                 break;
                             }
                         }
@@ -383,11 +439,21 @@ async fn login_antigravity(
                     if let Some(email) = extract_agy_log_email(&text) {
                         return Ok(Some(email));
                     }
+                    // Give agy up to 1.5s to flush applyAuthResult/OAuth log line.
+                    for _ in 0..6 {
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                        if let Ok(t2) = std::fs::read_to_string(&log_for_wait) {
+                            if let Some(email) = extract_agy_log_email(&t2) {
+                                return Ok(Some(email));
+                            }
+                        }
+                    }
+                    return Ok(None);
                 }
             } else if super::agy_home::has_live_keyring() {
                 return Ok(None);
             }
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            tokio::time::sleep(Duration::from_millis(400)).await;
         }
     };
 
@@ -402,7 +468,7 @@ async fn login_antigravity(
                     let email = std::fs::read_to_string(&log_file).ok().and_then(|t| extract_agy_log_email(&t));
                     Ok(email)
                 } else {
-                    Err("ຍັງບໍ່ໄດ້ login: agy ປິດຕົວກ່ອນສຳເລັດ".to_string())
+                    Err("ໝົດເວລາ ຫຼື ຍັງບໍ່ໄດ້ login (ກົດລອງໃໝ່ອີກເທື່ອ)".to_string())
                 }
             }
             Ok(Err(e)) => Err(e.to_string()),
@@ -412,6 +478,9 @@ async fn login_antigravity(
     };
     let _ = child.kill().await;
     if let Ok(mut c) = state.cancel.lock() {
+        c.take();
+    }
+    if let Ok(mut c) = state.code_tx.lock() {
         c.take();
     }
     let _ = std::fs::remove_file(&log_file);
@@ -426,8 +495,23 @@ async fn login_antigravity(
         }
     };
 
-    let _ = super::agy_home::save_logged_in_account(signed_email.as_deref().or(login_hint.as_deref()));
+    let live_email = fetch_google_email_from_keyring().await;
+    let resolved = live_email
+        .as_deref()
+        .or(signed_email.as_deref())
+        .or(login_hint.as_deref());
+    let _ = super::agy_home::save_logged_in_account(resolved);
     Ok(status(Kind::Antigravity).await)
+}
+
+#[tauri::command]
+pub fn plan_login_code(state: State<'_, LoginState>, code: String) -> Result<(), String> {
+    let trimmed = code.trim();
+    if trimmed.is_empty() {
+        return Err("ກະລຸນາວາງລະຫັດ (code) ກ່ອນ".into());
+    }
+    let tx = state.code_tx.lock().ok().and_then(|c| c.clone()).ok_or("ບໍ່ມີການ login ທີ່ກຳລັງລໍຖ້າຢູ່")?;
+    tx.send(trimmed.to_string()).map_err(|_| "ສົ່ງລະຫັດບໍ່ໄດ້: ລອງກົດ login ໃໝ່".to_string())
 }
 
 #[tauri::command]

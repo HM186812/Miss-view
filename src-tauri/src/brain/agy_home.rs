@@ -218,15 +218,41 @@ pub fn snapshot_active_profile() -> Option<String> {
     Some(email)
 }
 
+/// Extract an OAuth `access_token` from `agy.exe`'s keyring JSON payload (if present).
+pub fn extract_access_token(secret: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(secret).ok()?;
+    let v: Value = serde_json::from_str(text.trim()).ok()?;
+    for key in ["access_token", "accessToken", "token"] {
+        if let Some(t) = v.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(t.to_string());
+        }
+    }
+    None
+}
+
+/// Clear `agy.exe`'s cached project/onboarding metadata inside `agy-home` so
+/// switching Google accounts never reuses stale state from the previous account.
+pub fn clear_cli_cache() {
+    if let Some(home) = home_dir() {
+        clear_cli_cache_in(&home);
+    }
+}
+
+fn clear_cli_cache_in(home: &Path) {
+    let cache = home.join(".gemini").join("antigravity-cli").join("cache");
+    if cache.is_dir() {
+        let _ = std::fs::remove_dir_all(&cache);
+    }
+}
+
 /// Save a freshly logged-in Google account from `agy.exe`'s keyring into Miss Viwe's
-/// saved accounts and mark it active.
+/// saved accounts and mark it active. Never falls back to stale `~/.gemini` email.
 pub fn save_logged_in_account(email: Option<&str>) -> Option<String> {
     let secret = read_agy_keyring()?;
     let resolved = email
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(String::from)
-        .or_else(|| real_gemini_dir().and_then(|d| active_email(&d)))?;
+        .map(String::from)?;
     let _ = write_saved_keyring(&resolved, &secret);
     if let Some(p) = index_path() {
         let mut idx = load_index(&p);
@@ -237,6 +263,7 @@ pub fn save_logged_in_account(email: Option<&str>) -> Option<String> {
         let _ = save_index(&p, &idx);
     }
     clear_logged_out_marker();
+    clear_cli_cache();
     Some(resolved)
 }
 
@@ -314,6 +341,7 @@ pub fn activate_saved_account(email: &str) -> Result<bool, String> {
     let _ = snapshot_active_profile();
     write_agy_keyring(&secret)?;
     clear_logged_out_marker();
+    clear_cli_cache();
     if let Some(p) = index_path() {
         let mut idx = load_index(&p);
         idx.active = Some(target.to_string());
@@ -439,6 +467,7 @@ fn clear_auth_in(home: &Path, mark_logged_out: bool) -> std::io::Result<()> {
     if std::fs::read_to_string(&settings).ok().as_deref() != Some(SETTINGS) {
         std::fs::write(&settings, SETTINGS)?;
     }
+    clear_cli_cache_in(home);
     Ok(())
 }
 

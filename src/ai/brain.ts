@@ -74,6 +74,7 @@ export const planAccount = {
   status: (provider: string) => invoke<AccountStatus>("plan_account", { provider }),
   login: (provider: string) => invoke<AccountStatus>("plan_login", { provider }),
   cancel: () => invoke<void>("plan_login_cancel"),
+  submitCode: (code: string) => invoke<void>("plan_login_code", { code }),
   logout: (provider: string) => invoke<AccountStatus>("plan_logout", { provider }),
   listGoogle: () => invoke<GoogleAccount[]>("google_accounts"),
   switchGoogle: (email: string) => invoke<AccountStatus>("google_account_switch", { email }),
