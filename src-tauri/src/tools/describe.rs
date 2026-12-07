@@ -59,6 +59,10 @@ pub fn describe(name: &str, input: &Value) -> String {
             format!("{}{warn}", s("name"))
         }
         "create_agent" => format!("{} ({})", s("label"), s("id")),
+        "generate_image" => {
+            let t = s("title");
+            if t.is_empty() { super::exec::truncate(&s("prompt"), 60) } else { t }
+        }
         _ => String::new(),
     };
     if detail.is_empty() { label.to_string() } else { format!("{label}: {detail}") }

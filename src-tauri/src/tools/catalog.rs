@@ -82,6 +82,23 @@ pub const TOOLS: &[Tool] = &[
         schema: || obj(json!({ "query": { "type": "string", "description": "What to search for, e.g. 'ເພງລາວ ມ່ວນໆ' or 'how to change Vios brake pads'" } }), &["query"]),
     },
     Tool {
+        name: "generate_image",
+        level: Level::Safe,
+        label: "ສ້າງຮູບ",
+        description: "Generate a raster image (illustration, photo, poster, mockup, mascot, art) from a detailed visual prompt and display it directly in the chat bubble. \
+                      Saves the image to Documents\\Miss Viwe\\ງານສ້າງສັນ\\images\\. Write rich, specific English visual prompts for best quality (even when chatting in Lao).",
+        schema: || {
+            obj(
+                json!({
+                    "prompt": { "type": "string", "description": "Detailed visual description of the image to generate (subject, style, lighting, colors, composition)" },
+                    "title": { "type": "string", "description": "Short file name title (optional, e.g. 'cat-cyberpunk' or 'ແມວນ້ອຍ')" },
+                    "aspect_ratio": { "type": "string", "enum": ["1:1", "16:9", "9:16", "4:3", "3:4"], "description": "Image aspect ratio; default 1:1" }
+                }),
+                &["prompt"],
+            )
+        },
+    },
+    Tool {
         name: "get_news",
         level: Level::Safe,
         label: "ອ່ານຂ່າວ",

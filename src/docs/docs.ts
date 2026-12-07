@@ -23,6 +23,11 @@ export function badgeOf(name: string): string {
   return ext && ext.length <= 4 ? ext : "FILE";
 }
 
+/** True when a saved work is a raster image that can be previewed inline in chat. */
+export function isImageWork(name: string): boolean {
+  return /\.(png|jpe?g|webp|gif)$/i.test(name);
+}
+
 export const docs = {
   /** Everything she wrote this session, newest first. */
   works: () => invoke<Work[]>("doc_works"),
@@ -33,6 +38,7 @@ export const docs = {
   recent: () => invoke<[string, string][]>("doc_recent"),
   openExternal: (path: string) => invoke<void>("doc_open_external", { path }),
   reveal: (path: string) => invoke<void>("doc_reveal", { path }),
+  imageData: (path: string) => invoke<string>("doc_image_data", { path }),
   show: () => invoke<void>("doc_show"),
 };
 

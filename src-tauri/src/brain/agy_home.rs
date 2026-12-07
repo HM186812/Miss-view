@@ -9,8 +9,14 @@
 //! the active Google account changed) and a settings.json that just picks the
 //! sign-in type.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+
+/// Windows Credential Manager target used by `agy.exe` (`zalando/go-keyring`: service="gemini", user="antigravity").
+const AGY_KEYRING_TARGET: &str = "gemini:antigravity";
+const VIWE_KEYRING_SERVICE: &str = "com.missviwe.app";
 
 /// Sign-in files copied from the user's `~/.gemini`.
 const AUTH_FILES: &[&str] = &["oauth_creds.json", "google_accounts.json", "installation_id"];
@@ -20,9 +26,332 @@ const LOGGED_OUT_MARKER: &str = ".missviwe_logged_out";
 /// No MCP servers, plugins or hooks: only how to sign in.
 const SETTINGS: &str = "{\"security\":{\"auth\":{\"selectedType\":\"oauth-personal\"}}}\n";
 
+/// One Google account known to Miss Viwe (saved in `agy-accounts/` or discovered in `~/.gemini`).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct GoogleAccount {
+    pub email: String,
+    pub active: bool,
+    /// True when Miss Viwe has saved credentials for 1-click instant switching.
+    pub saved: bool,
+}
+
 /// Path to Miss Viwe's isolated Antigravity home folder.
 pub fn home_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("com.missviwe.app").join("agy-home"))
+}
+
+/// Path to Miss Viwe's saved per-account Antigravity profiles.
+pub fn accounts_dir() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("com.missviwe.app").join("agy-accounts"))
+}
+
+fn real_gemini_dir() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".gemini"))
+}
+
+/// Safe folder name for an email address (rejects traversal/invalid input).
+pub fn account_dir_name(email: &str) -> Option<String> {
+    let trimmed = email.trim().to_ascii_lowercase();
+    if trimmed.is_empty()
+        || !trimmed.contains('@')
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return None;
+    }
+    let safe: String = trimmed
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | '@') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Some(safe)
+}
+
+fn read_accounts_json(dir: &Path) -> (Option<String>, Vec<String>) {
+    let Ok(text) = std::fs::read_to_string(dir.join("google_accounts.json")) else {
+        return (None, Vec::new());
+    };
+    let Ok(v) = serde_json::from_str::<Value>(text.trim()) else {
+        return (None, Vec::new());
+    };
+    let active = v
+        .get("active")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let old = v
+        .get("old")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    (active, old)
+}
+
+/// Non-secret index of saved Google accounts (emails only; tokens stay in Windows Credential Manager).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct AccountIndex {
+    pub active: Option<String>,
+    pub saved: Vec<String>,
+}
+
+/// Path to Miss Viwe's non-secret Google account email index.
+pub fn index_path() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("com.missviwe.app").join("agy-accounts.json"))
+}
+
+fn agy_keyring_entry() -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new_with_target(AGY_KEYRING_TARGET, "gemini", "antigravity")
+}
+
+fn saved_keyring_entry(email: &str) -> Result<keyring::Entry, String> {
+    let key = account_dir_name(email).ok_or_else(|| "ອີເມວບໍ່ຖືກຕ້ອງ".to_string())?;
+    keyring::Entry::new(VIWE_KEYRING_SERVICE, &format!("agy-account:{key}")).map_err(|e| e.to_string())
+}
+
+/// Read `agy.exe`'s live OAuth credential bytes from Windows Credential Manager.
+pub fn read_agy_keyring() -> Option<Vec<u8>> {
+    agy_keyring_entry()
+        .and_then(|e| e.get_secret())
+        .ok()
+        .filter(|b| !b.is_empty())
+}
+
+/// True when `agy.exe` currently has a live credential in Windows Credential Manager.
+pub fn has_live_keyring() -> bool {
+    read_agy_keyring().is_some()
+}
+
+/// Write raw credential bytes into `agy.exe`'s Windows Credential Manager entry.
+pub fn write_agy_keyring(secret: &[u8]) -> Result<(), String> {
+    agy_keyring_entry()
+        .and_then(|e| e.set_secret(secret))
+        .map_err(|e| e.to_string())
+}
+
+/// Delete `agy.exe`'s live credential from Windows Credential Manager so `agy` signs out.
+pub fn delete_agy_keyring() -> Result<(), String> {
+    match agy_keyring_entry().and_then(|e| e.delete_credential()) {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn read_saved_keyring(email: &str) -> Option<Vec<u8>> {
+    saved_keyring_entry(email)
+        .ok()
+        .and_then(|e| e.get_secret().ok())
+        .filter(|b| !b.is_empty())
+}
+
+fn write_saved_keyring(email: &str, secret: &[u8]) -> Result<(), String> {
+    saved_keyring_entry(email)?
+        .set_secret(secret)
+        .map_err(|e| e.to_string())
+}
+
+fn delete_saved_keyring(email: &str) -> Result<(), String> {
+    match saved_keyring_entry(email)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn load_index(path: &Path) -> AccountIndex {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<AccountIndex>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_index(path: &Path, idx: &AccountIndex) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let text = serde_json::to_string_pretty(idx).map_err(|e| e.to_string())?;
+    std::fs::write(path, text).map_err(|e| e.to_string())
+}
+
+/// Current active Google email (from Miss Viwe's index, falling back to `~/.gemini/google_accounts.json`).
+pub fn current_active_email() -> Option<String> {
+    if !has_live_keyring() {
+        return None;
+    }
+    if let Some(p) = index_path() {
+        let idx = load_index(&p);
+        if let Some(e) = idx.active.filter(|s| !s.trim().is_empty()) {
+            return Some(e);
+        }
+    }
+    real_gemini_dir().and_then(|d| active_email(&d))
+}
+
+/// Snapshot `agy.exe`'s currently active Windows Credential Manager token under
+/// Miss Viwe's per-account keyring entry so switching away never loses it.
+pub fn snapshot_active_profile() -> Option<String> {
+    let secret = read_agy_keyring()?;
+    let email = current_active_email()?;
+    write_saved_keyring(&email, &secret).ok()?;
+    if let Some(p) = index_path() {
+        let mut idx = load_index(&p);
+        idx.active = Some(email.clone());
+        if !idx.saved.iter().any(|e| e.eq_ignore_ascii_case(&email)) {
+            idx.saved.push(email.clone());
+        }
+        let _ = save_index(&p, &idx);
+    }
+    Some(email)
+}
+
+/// Save a freshly logged-in Google account from `agy.exe`'s keyring into Miss Viwe's
+/// saved accounts and mark it active.
+pub fn save_logged_in_account(email: Option<&str>) -> Option<String> {
+    let secret = read_agy_keyring()?;
+    let resolved = email
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .or_else(|| real_gemini_dir().and_then(|d| active_email(&d)))?;
+    let _ = write_saved_keyring(&resolved, &secret);
+    if let Some(p) = index_path() {
+        let mut idx = load_index(&p);
+        idx.active = Some(resolved.clone());
+        if !idx.saved.iter().any(|e| e.eq_ignore_ascii_case(&resolved)) {
+            idx.saved.push(resolved.clone());
+        }
+        let _ = save_index(&p, &idx);
+    }
+    clear_logged_out_marker();
+    Some(resolved)
+}
+
+/// List all known Google accounts (saved keyring profiles + existing accounts from `~/.gemini`).
+pub fn list_google_accounts() -> Vec<GoogleAccount> {
+    let _ = snapshot_active_profile();
+    let idx = index_path().map(|p| load_index(&p)).unwrap_or_default();
+    let real = real_gemini_dir();
+    let live = has_live_keyring();
+    let active_now = if live { current_active_email() } else { None };
+    let saved_check = |email: &str| read_saved_keyring(email).is_some();
+    merge_google_accounts(&idx, real.as_deref(), active_now.as_deref(), saved_check)
+}
+
+fn merge_google_accounts(
+    idx: &AccountIndex,
+    real: Option<&Path>,
+    active_now: Option<&str>,
+    has_saved_secret: impl Fn(&str) -> bool,
+) -> Vec<GoogleAccount> {
+    let active_key = active_now.map(str::to_ascii_lowercase);
+    let mut map: BTreeMap<String, (String, bool)> = BTreeMap::new();
+
+    for email in &idx.saved {
+        let clean = email.trim();
+        if clean.is_empty() {
+            continue;
+        }
+        let saved = has_saved_secret(clean);
+        map.insert(clean.to_ascii_lowercase(), (clean.to_string(), saved));
+    }
+
+    if let Some(dir) = real {
+        let (act, old) = read_accounts_json(dir);
+        for e in act.into_iter().chain(old.into_iter()) {
+            let k = e.to_ascii_lowercase();
+            map.entry(k).or_insert_with(|| {
+                let saved = has_saved_secret(&e);
+                (e, saved)
+            });
+        }
+    }
+
+    if let Some(act) = active_now {
+        let k = act.to_ascii_lowercase();
+        map.entry(k).or_insert_with(|| (act.to_string(), has_saved_secret(act)));
+    }
+
+    let mut list: Vec<GoogleAccount> = map
+        .into_iter()
+        .map(|(k, (email, saved))| GoogleAccount {
+            email,
+            active: active_key.as_deref() == Some(k.as_str()),
+            saved,
+        })
+        .collect();
+
+    list.sort_by(|a, b| {
+        b.active
+            .cmp(&a.active)
+            .then_with(|| b.saved.cmp(&a.saved))
+            .then_with(|| a.email.to_ascii_lowercase().cmp(&b.email.to_ascii_lowercase()))
+    });
+    list
+}
+
+/// Switch `agy.exe`'s live Windows Credential Manager entry to a saved Google account
+/// immediately (1-click, no browser login). Returns `Ok(false)` if not saved yet.
+pub fn activate_saved_account(email: &str) -> Result<bool, String> {
+    let target = email.trim();
+    let Some(secret) = read_saved_keyring(target) else {
+        return Ok(false);
+    };
+    // Preserve any refreshed token of the currently active account first.
+    let _ = snapshot_active_profile();
+    write_agy_keyring(&secret)?;
+    clear_logged_out_marker();
+    if let Some(p) = index_path() {
+        let mut idx = load_index(&p);
+        idx.active = Some(target.to_string());
+        if !idx.saved.iter().any(|e| e.eq_ignore_ascii_case(target)) {
+            idx.saved.push(target.to_string());
+        }
+        save_index(&p, &idx)?;
+    }
+    Ok(true)
+}
+
+/// Remove a saved Google account profile from Windows Credential Manager and the index.
+pub fn remove_saved_account(email: &str) -> Result<(), String> {
+    let target = email.trim();
+    delete_saved_keyring(target)?;
+    let was_active = current_active_email().is_some_and(|a| a.eq_ignore_ascii_case(target));
+    if was_active {
+        delete_agy_keyring()?;
+        let _ = clear_auth(true);
+    }
+    if let Some(p) = index_path() {
+        let mut idx = load_index(&p);
+        idx.saved.retain(|e| !e.eq_ignore_ascii_case(target));
+        if idx.active.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(target)) {
+            idx.active = None;
+        }
+        save_index(&p, &idx)?;
+    }
+    Ok(())
+}
+
+/// Clear active active-session marker in index on explicit logout (keeps saved profiles).
+pub fn clear_active_in_index() {
+    if let Some(p) = index_path() {
+        let mut idx = load_index(&p);
+        idx.active = None;
+        let _ = save_index(&p, &idx);
+    }
 }
 
 /// The clean home, ready to use, or None (then `agy` runs as before).
@@ -246,5 +575,39 @@ mod tests {
         let e = env(Path::new("C:\\x"));
         assert!(e.contains(&("USERPROFILE".into(), "C:\\x".into())));
         assert!(e.contains(&("HOME".into(), "C:\\x".into())));
+    }
+
+    #[test]
+    fn merges_saved_keyring_profiles_and_existing_old_google_accounts() {
+        let real = temp("real_m2");
+        std::fs::write(real.join("google_accounts.json"), r#"{"active":"a@gmail.com","old":["old@gmail.com"]}"#).unwrap();
+
+        let idx = AccountIndex {
+            active: Some("a@gmail.com".into()),
+            saved: vec!["a@gmail.com".into(), "work@gmail.com".into()],
+        };
+        let list = merge_google_accounts(&idx, Some(&real), Some("a@gmail.com"), |e| {
+            e.eq_ignore_ascii_case("a@gmail.com") || e.eq_ignore_ascii_case("work@gmail.com")
+        });
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0], GoogleAccount { email: "a@gmail.com".into(), active: true, saved: true });
+        assert_eq!(list[1], GoogleAccount { email: "work@gmail.com".into(), active: false, saved: true });
+        assert_eq!(list[2], GoogleAccount { email: "old@gmail.com".into(), active: false, saved: false });
+
+        // Rejects path traversal
+        assert!(account_dir_name("../evil@gmail.com").is_none());
+        assert!(account_dir_name("not-an-email").is_none());
+
+        let _ = std::fs::remove_dir_all(&real);
+    }
+
+    /// Read-only live check against Windows Credential Manager (`gemini:antigravity`).
+    /// cargo test --lib real_agy_keyring_readable -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_agy_keyring_readable() {
+        let len = read_agy_keyring().map(|b| b.len());
+        println!("gemini:antigravity keyring bytes={len:?}, active={:?}", current_active_email());
+        assert!(len.is_some(), "expected live gemini:antigravity entry in Windows Credential Manager");
     }
 }

@@ -62,12 +62,23 @@ export interface AccountStatus {
   plan: string | null;
 }
 
+/** One Google account known to Miss Viwe (saved for 1-click switch or discovered in ~/.gemini). */
+export interface GoogleAccount {
+  email: string;
+  active: boolean;
+  saved: boolean;
+}
+
 /** Sign-in of a monthly-plan CLI (each CLI signs in through the browser itself). */
 export const planAccount = {
   status: (provider: string) => invoke<AccountStatus>("plan_account", { provider }),
   login: (provider: string) => invoke<AccountStatus>("plan_login", { provider }),
   cancel: () => invoke<void>("plan_login_cancel"),
   logout: (provider: string) => invoke<AccountStatus>("plan_logout", { provider }),
+  listGoogle: () => invoke<GoogleAccount[]>("google_accounts"),
+  switchGoogle: (email: string) => invoke<AccountStatus>("google_account_switch", { email }),
+  addGoogle: () => invoke<AccountStatus>("google_account_add"),
+  removeGoogle: (email: string) => invoke<AccountStatus>("google_account_remove", { email }),
 };
 
 /** One line about who is signed in. */

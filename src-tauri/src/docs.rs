@@ -260,6 +260,29 @@ pub fn doc_reveal(app: AppHandle, state: State<'_, DocState>, path: String) -> R
     app.opener().reveal_item_in_dir(p).map_err(|e| e.to_string())
 }
 
+/// Read an image file she created (verified via `DocState` / `memory.db`) as a data URL
+/// so the chat bubble can preview generated images inline without opening asset protocol.
+#[tauri::command]
+pub fn doc_image_data(app: AppHandle, state: State<'_, DocState>, path: String) -> Result<String, String> {
+    use base64::Engine;
+    let p = checked(&app, &state, &path)?;
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => return Err("ບໍ່ແມ່ນໄຟລ໌ຮູບພາບ".into()),
+    };
+    let size = std::fs::metadata(&p).map_err(|_| "ບໍ່ພົບໄຟລ໌ຮູບນີ້ແລ້ວ")?.len();
+    if size > 12 * 1024 * 1024 {
+        return Err("ໄຟລ໌ຮູບໃຫຍ່ເກີນ 12MB".into());
+    }
+    let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:{mime};base64,{b64}"))
+}
+
 /// Show the window (tray / chat button).
 #[tauri::command]
 pub fn doc_show(app: AppHandle) {

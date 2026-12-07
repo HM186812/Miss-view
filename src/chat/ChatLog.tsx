@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SavedStep, SavedWork } from "../ai/brain";
-import { badgeOf, docs } from "../docs/docs";
+import { badgeOf, docs, isImageWork } from "../docs/docs";
 import { Glyph, StepMark } from "./glyphs";
 import { stepsSummary, thinkingText } from "./progress";
 import { baseName, quoteLine, type Turn } from "./turns";
@@ -167,6 +167,8 @@ export function ReplyBubble({ turn, liveSteps, liveWorks, elapsed, streaming, on
   if (!turn || turn.status === "queued") return null;
   const steps = answering ? liveSteps : turn.steps;
   const works = answering ? liveWorks : turn.works;
+  const imageWorks = works.filter((w) => isImageWork(w.name));
+  const otherWorks = works.filter((w) => !isImageWork(w.name));
   const text = answering ? streaming || (steps.length ? "" : thinkingText(elapsed, steps)) : turn.reply;
   const thinking = answering && !streaming;
   return (
@@ -185,9 +187,16 @@ export function ReplyBubble({ turn, liveSteps, liveWorks, elapsed, streaming, on
         <StepsLine steps={steps} answering={answering} seconds={answering ? elapsed : turn.secs} open={stepsOpen} onToggle={() => setStepsOpen((o) => !o)} />
       )}
       {(text || !steps.length) && <div className={`reply-text ${thinking ? "thinking" : ""}`}>{text || "…"}</div>}
-      {works.length > 0 && (
+      {imageWorks.length > 0 && (
+        <div className="reply-images" aria-label="ຮູບທີ່ສ້າງ">
+          {imageWorks.map((w) => (
+            <GeneratedImageCard key={w.path} work={w} onError={onError} />
+          ))}
+        </div>
+      )}
+      {otherWorks.length > 0 && (
         <ul className="reply-works" aria-label="ຜົນງານ">
-          {works.map((w) => (
+          {otherWorks.map((w) => (
             <li key={w.path}>
               <button type="button" onClick={() => docs.focus(w.path).catch((e) => onError(String(e)))} title={w.path}>
                 <span className="work-badge">{badgeOf(w.name)}</span>
@@ -197,6 +206,65 @@ export function ReplyBubble({ turn, liveSteps, liveWorks, elapsed, streaming, on
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+const imageCache = new Map<string, string>();
+
+function GeneratedImageCard({ work, onError }: { work: SavedWork; onError: (msg: string) => void }) {
+  const [src, setSrc] = useState<string | null>(() => imageCache.get(work.path) ?? null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (imageCache.has(work.path)) {
+      setSrc(imageCache.get(work.path)!);
+      setFailed(false);
+      return;
+    }
+    let alive = true;
+    docs
+      .imageData(work.path)
+      .then((dataUrl) => {
+        if (!alive) return;
+        imageCache.set(work.path, dataUrl);
+        setSrc(dataUrl);
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [work.path]);
+
+  return (
+    <div className="reply-img-card">
+      {src ? (
+        <button
+          type="button"
+          className="reply-img-preview"
+          onClick={() => docs.focus(work.path).catch((e) => onError(String(e)))}
+          title="ກົດເພື່ອເປີດເບິ່ງຂະໜາດເຕັມ"
+        >
+          <img src={src} alt={work.name} />
+        </button>
+      ) : (
+        <div className="reply-img-placeholder">{failed ? "ໂຫຼດຕົວຢ່າງຮູບບໍ່ໄດ້" : "ກຳລັງໂຫຼດຮູບ…"}</div>
+      )}
+      <div className="reply-img-bar">
+        <span className="reply-img-name" title={work.path}>
+          {work.name}
+        </span>
+        <span className="reply-img-actions">
+          <button type="button" onClick={() => docs.focus(work.path).catch((e) => onError(String(e)))} title="ເປີດຮູບ">
+            ເປີດ
+          </button>
+          <button type="button" onClick={() => docs.reveal(work.path).catch((e) => onError(String(e)))} title="ເປີດໂຟນເດີ">
+            ໂຟນເດີ
+          </button>
+        </span>
+      </div>
     </div>
   );
 }

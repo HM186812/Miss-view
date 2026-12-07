@@ -186,6 +186,10 @@ pub fn run() {
             brain::accounts::plan_login,
             brain::accounts::plan_login_cancel,
             brain::accounts::plan_logout,
+            brain::accounts::google_accounts,
+            brain::accounts::google_account_switch,
+            brain::accounts::google_account_add,
+            brain::accounts::google_account_remove,
             brain::checkpoint::checkpoint_list,
             brain::checkpoint::checkpoint_dismiss,
             brain::patterns::skill_suggestions_list,
@@ -201,6 +205,7 @@ pub fn run() {
             docs::doc_focus,
             docs::doc_open_external,
             docs::doc_reveal,
+            docs::doc_image_data,
             docs::doc_show,
         ])
         // Closing the settings or document window only hides it; the app lives in the tray.

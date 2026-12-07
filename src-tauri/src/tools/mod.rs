@@ -19,6 +19,7 @@ mod commands;
 mod describe;
 pub(crate) mod files;
 mod doc_text;
+mod image_gen;
 mod input;
 pub(crate) mod screen;
 mod uia;
