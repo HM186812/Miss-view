@@ -26,6 +26,7 @@
   font-family: "Noto Sans Lao", "Leelawadee UI", system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.4;
+  -webkit-user-select: none;
   user-select: none;
   transform-origin: top left;
   outline: none;

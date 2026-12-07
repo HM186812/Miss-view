@@ -29,6 +29,7 @@ html.settings-window #root {
   background: var(--n-ground);
   color: var(--n-print);
   overflow: hidden;
+  -webkit-user-select: auto;
   user-select: auto;
 }
 
@@ -367,6 +368,7 @@ html.settings-window :focus-visible {
   background: var(--n-surface);
   color: var(--n-print);
   font-weight: 400;
+  -webkit-user-select: text;
   user-select: text;
 }
 
@@ -764,5 +766,6 @@ html.settings-window :focus-visible {
   color: var(--n-silver);
   font: 12px/1.5 ui-monospace, monospace;
   white-space: pre-wrap;
+  -webkit-user-select: text;
   user-select: text;
 }

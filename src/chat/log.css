@@ -32,6 +32,7 @@
   border-bottom: 1px solid var(--c-line);
   font-size: 11px;
   color: var(--c-graphite);
+  -webkit-user-select: none;
   user-select: none;
 }
 

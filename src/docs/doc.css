@@ -26,6 +26,7 @@ html.doc-window #root {
   background: var(--n-ground);
   color: var(--n-print);
   overflow: hidden;
+  -webkit-user-select: auto;
   user-select: auto;
 }
 html.doc-window ::selection {

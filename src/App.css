@@ -14,6 +14,7 @@ body,
   height: 100%;
   background: transparent;
   overflow: hidden;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -197,6 +198,7 @@ body,
   color: var(--ink);
   font: inherit;
   outline: none;
+  -webkit-user-select: text;
   user-select: text;
 }
 .settings input:focus,
@@ -215,6 +217,7 @@ body,
   padding: 6px 8px;
   border-radius: 8px;
   background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  -webkit-user-select: text;
   user-select: text;
 }
 .settings .row:last-child {

@@ -83,6 +83,7 @@
   border-radius: 8px;
   background: var(--c-surface);
   word-break: break-word;
+  -webkit-user-select: text;
   user-select: text;
   scrollbar-width: thin;
   scrollbar-color: var(--c-line-strong) transparent;
