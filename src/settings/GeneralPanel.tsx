@@ -8,6 +8,7 @@ import { Group, Row } from "./Group";
 export function GeneralPanel({ onRestartOnboarding }: { onRestartOnboarding: () => void }) {
   const [autostart, setAutostart] = useState(false);
   const [quiet, setQuiet] = useState(false);
+  const [showPlayer, setShowPlayer] = useState(true);
   const [status, setStatus] = useState<string | null>(null);
   const [version, setVersion] = useState("");
   const [checking, setChecking] = useState(false);
@@ -15,9 +16,15 @@ export function GeneralPanel({ onRestartOnboarding }: { onRestartOnboarding: () 
   useEffect(() => {
     appSettings.autostart().then(setAutostart).catch(() => {});
     getVersion().then(setVersion).catch(() => {});
-    appSettings.general().then((g) => setQuiet(g.quiet));
-    // The tray can switch quiet mode too.
-    const off = listen<Appearance>("appearance-changed", (e) => setQuiet(e.payload.quiet));
+    appSettings.general().then((g) => {
+      setQuiet(g.quiet);
+      setShowPlayer(g.show_player);
+    });
+    // The tray and player × button can switch these too.
+    const off = listen<Appearance>("appearance-changed", (e) => {
+      setQuiet(e.payload.quiet);
+      setShowPlayer(e.payload.show_player);
+    });
     return () => {
       off.then((f) => f());
     };
@@ -55,6 +62,11 @@ export function GeneralPanel({ onRestartOnboarding }: { onRestartOnboarding: () 
     setQuiet(on);
   }
 
+  async function toggleShowPlayer(on: boolean) {
+    await appSettings.setShowPlayer(on);
+    setShowPlayer(on);
+  }
+
   return (
     <div className="settings">
       <div className="settings-head">
@@ -67,6 +79,9 @@ export function GeneralPanel({ onRestartOnboarding }: { onRestartOnboarding: () 
         </Row>
         <Row label="ໂໝດງຽບ" hint="ບໍ່ອ່ານອອກສຽງ ແລະ ນັ່ງຢູ່ບ່ອນດຽວ. ສະຫຼັບໄດ້ໃນເມນູ tray.">
           <input type="checkbox" checked={quiet} onChange={(e) => toggleQuiet(e.target.checked)} />
+        </Row>
+        <Row label="ສະແດງແທັກຟັງເພງ" hint="ສະແດງກາດເພງທີ່ກຳລັງຫຼິ້ນ; ຖ້າປິດໄວ້ຈະບໍ່ຂຶ້ນອີກຈົນກວ່າຈະເປີດໃໝ່ (ເປີດ/ປິດໄດ້ໃນ tray ນຳ).">
+          <input type="checkbox" checked={showPlayer} onChange={(e) => toggleShowPlayer(e.target.checked)} />
         </Row>
       </Group>
 

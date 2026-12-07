@@ -10,6 +10,27 @@ use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;
 
+/// Capture the primary monitor as a resized JPEG (max `SHOT_MAX_WIDTH` px),
+/// used by the "Watch Screen" toggle when the user shares their screen with chat.
+pub fn capture_primary() -> Result<ImageData, String> {
+    let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;
+    let main = monitors.iter().position(|m| m.is_primary().unwrap_or(false)).unwrap_or(0);
+    let mon = monitors.get(main).ok_or("no screen found")?;
+    let img = mon.capture_image().map_err(|e| format!("screenshot failed: {e}"))?;
+    let (w, h) = (img.width(), img.height());
+    let (nw, nh) = fit_width(w, h, SHOT_MAX_WIDTH);
+    let small = if nw == w { img } else { image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle) };
+    let rgb = image::DynamicImage::ImageRgba8(small).to_rgb8();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
+        .encode_image(&rgb)
+        .map_err(|e| e.to_string())?;
+    Ok(ImageData {
+        media_type: "image/jpeg".into(),
+        base64: base64::engine::general_purpose::STANDARD.encode(&jpeg),
+    })
+}
+
 /// `screen`: 1-based screen number; default the main screen.
 pub(super) fn screenshot(last: &Mutex<Option<Shot>>, screen: Option<usize>) -> Result<Output, String> {
     let monitors = xcap::Monitor::all().map_err(|e| e.to_string())?;

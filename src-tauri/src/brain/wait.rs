@@ -1,40 +1,78 @@
-//! How long to wait for an AI server. Applied twice: until the reply starts
-//! (headers), and between stream chunks, so a long answer that keeps coming
-//! is never cut, but a server that goes quiet is. Local models get far more
-//! time: on a CPU, reading the prompt alone can take a minute or more.
+//! How long to wait for an AI server, and when to retry transient failures.
+//! Cloud models get a longer window for the first response (reasoning models
+//! and large multi-round prompts can pause before streaming) and a tighter
+//! window between stream chunks so a silent/stalled server is still caught.
 
 use super::errors::{is_local, BrainError};
 use std::future::Future;
 use std::time::Duration;
 
-pub const CLOUD: Duration = Duration::from_secs(60);
+/// Cloud: time allowed until the response starts (headers / first byte).
+pub const CLOUD_FIRST: Duration = Duration::from_secs(120);
+/// Cloud: time allowed between streamed chunks once text starts flowing.
+pub const CLOUD_CHUNK: Duration = Duration::from_secs(60);
+/// Backwards-compatible alias for the cloud inter-chunk limit.
+pub const CLOUD: Duration = CLOUD_CHUNK;
+/// Local models (Ollama / LM Studio): prompt eval on CPU can take minutes.
 pub const LOCAL: Duration = Duration::from_secs(300);
 
-pub fn limit_for(base_url: &str) -> Duration {
-    if is_local(base_url) { LOCAL } else { CLOUD }
+pub fn first_limit_for(base_url: &str) -> Duration {
+    if is_local(base_url) { LOCAL } else { CLOUD_FIRST }
 }
 
-/// Pauses before sending again after a "busy" answer.
-pub const BUSY_RETRIES: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
+pub fn chunk_limit_for(base_url: &str) -> Duration {
+    if is_local(base_url) { LOCAL } else { CLOUD_CHUNK }
+}
+
+pub fn limit_for(base_url: &str) -> Duration {
+    chunk_limit_for(base_url)
+}
+
+/// Pauses before sending again after a "busy" answer (5xx).
+pub const BUSY_RETRIES: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(5)];
 /// Pauses after a rate limit that didn't say how long to wait.
 pub const RATE_RETRIES: [Duration; 2] = [Duration::from_secs(3), Duration::from_secs(8)];
+/// Pauses for transient transport, timeout or CLI glitches (2 retries = 3 tries).
+pub const TRANSIENT_RETRIES: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(5)];
 /// Longest wait a rate limit may ask for before we stop and tell the user.
-pub const MAX_RATE_WAIT: u64 = 20;
+pub const MAX_RATE_WAIT: u64 = 30;
 
-/// After the `tries`-th failed answer: how long to wait before sending the
+/// True when the failure is likely temporary and safe to retry automatically
+/// (never retries bad keys, out-of-quota, model errors, or CLI tool violations).
+pub fn is_transient(err: &BrainError) -> bool {
+    match err {
+        BrainError::Timeout(_) | BrainError::ServerBusy(_) | BrainError::Offline => true,
+        BrainError::RateLimited(s) => *s <= MAX_RATE_WAIT,
+        BrainError::AgentCli(d) => {
+            d.starts_with("timeout|") || d.starts_with("offline|") || d.starts_with("busy|")
+        }
+        _ => false,
+    }
+}
+
+/// Pause before retrying any transient `BrainError` (HTTP, stream, or CLI).
+pub fn retry_pause_transient(err: &BrainError, tries: usize) -> Option<Duration> {
+    match err {
+        BrainError::RateLimited(0) => RATE_RETRIES.get(tries).copied(),
+        BrainError::RateLimited(s) if *s <= MAX_RATE_WAIT && tries < RATE_RETRIES.len() => {
+            Some(Duration::from_secs(*s))
+        }
+        e if is_transient(e) => TRANSIENT_RETRIES.get(tries).copied(),
+        _ => None,
+    }
+}
+
+/// After the `tries`-th failed HTTP status: how long to wait before sending the
 /// same request again, or None to give up and show the error.
-/// - Busy (500/502/503/504/529): cloud servers, Gemini above all, overload
-///   now and then; the same request usually works seconds later.
-/// - Rate limited for a short while (tokens or requests per minute): wait as
-///   long as the provider says, up to `MAX_RATE_WAIT` seconds. Out of credit
-///   or a daily cap won't get better by waiting, so never retried.
 pub fn retry_pause(status: u16, err: &BrainError, tries: usize) -> Option<Duration> {
     if matches!(status, 500 | 502 | 503 | 504 | 529) {
         return BUSY_RETRIES.get(tries).copied();
     }
     match err {
         BrainError::RateLimited(0) => RATE_RETRIES.get(tries).copied(),
-        BrainError::RateLimited(s) if *s <= MAX_RATE_WAIT && tries < RATE_RETRIES.len() => Some(Duration::from_secs(*s)),
+        BrainError::RateLimited(s) if *s <= MAX_RATE_WAIT && tries < RATE_RETRIES.len() => {
+            Some(Duration::from_secs(*s))
+        }
         _ => None,
     }
 }
@@ -55,18 +93,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cloud_waits_a_minute_local_five() {
-        assert_eq!(limit_for("https://generativelanguage.googleapis.com/v1beta/openai"), CLOUD);
-        assert_eq!(limit_for("http://localhost:11434/v1"), LOCAL);
-        assert_eq!(limit_for("http://127.0.0.1:1234/v1"), LOCAL);
+    fn cloud_splits_first_and_chunk_limits_local_five_min() {
+        let g = "https://generativelanguage.googleapis.com/v1beta/openai";
+        assert_eq!(first_limit_for(g), CLOUD_FIRST);
+        assert_eq!(chunk_limit_for(g), CLOUD_CHUNK);
+        assert_eq!(limit_for(g), CLOUD);
+        assert_eq!(first_limit_for("http://localhost:11434/v1"), LOCAL);
+        assert_eq!(chunk_limit_for("http://127.0.0.1:1234/v1"), LOCAL);
     }
 
     #[test]
     fn busy_answers_are_retried_twice() {
         let busy = BrainError::ServerBusy("503".into());
-        assert_eq!(retry_pause(503, &busy, 0), Some(Duration::from_secs(1)));
-        assert_eq!(retry_pause(500, &busy, 1), Some(Duration::from_secs(3)));
-        assert_eq!(retry_pause(529, &busy, 1), Some(Duration::from_secs(3)));
+        assert_eq!(retry_pause(503, &busy, 0), Some(Duration::from_secs(2)));
+        assert_eq!(retry_pause(500, &busy, 1), Some(Duration::from_secs(5)));
+        assert_eq!(retry_pause(529, &busy, 1), Some(Duration::from_secs(5)));
         assert_eq!(retry_pause(503, &busy, 2), None, "gives up after two retries");
         assert_eq!(retry_pause(501, &busy, 0), None, "not implemented won't get better");
         assert_eq!(retry_pause(400, &BrainError::Other("x".into()), 0), None);
@@ -81,6 +122,20 @@ mod tests {
         assert_eq!(retry_pause(429, &BrainError::RateLimited(37), 0), None, "too long: tell the user");
         assert_eq!(retry_pause(429, &BrainError::Quota("credit|m|".into()), 0), None, "money won't come back");
         assert_eq!(retry_pause(429, &BrainError::Quota("daily|m|".into()), 0), None);
+    }
+
+    #[test]
+    fn transient_classifier_skips_permanent_errors() {
+        assert!(is_transient(&BrainError::Timeout(60)));
+        assert!(is_transient(&BrainError::Offline));
+        assert!(is_transient(&BrainError::ServerBusy("503".into())));
+        assert!(is_transient(&BrainError::AgentCli("timeout|Antigravity|".into())));
+        assert!(!is_transient(&BrainError::BadKey));
+        assert!(!is_transient(&BrainError::Quota("daily|m|".into())));
+        assert!(!is_transient(&BrainError::AgentCli("tool|Codex|shell".into())));
+        assert_eq!(retry_pause_transient(&BrainError::Timeout(60), 0), Some(Duration::from_secs(2)));
+        assert_eq!(retry_pause_transient(&BrainError::Timeout(60), 1), Some(Duration::from_secs(5)));
+        assert_eq!(retry_pause_transient(&BrainError::Timeout(60), 2), None);
     }
 
     #[test]

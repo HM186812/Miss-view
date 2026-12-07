@@ -10,9 +10,13 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
 /// Documents per message.
-pub const MAX_FILES: usize = 5;
+pub const MAX_FILES: usize = 20;
 /// Characters of each document put in the message (read_file reads on from there).
 pub const FILE_CHARS: usize = 30_000;
+/// Total character budget shared across all attached documents in one message.
+const TOTAL_FILE_CHARS: usize = 180_000;
+/// Minimum characters kept per document even when many files are attached.
+const MIN_FILE_CHARS: usize = 8_000;
 /// Biggest picture file opened (it is shrunk before sending).
 const IMAGE_MAX_BYTES: u64 = 25 * 1024 * 1024;
 
@@ -84,9 +88,10 @@ pub fn turn_text(paths: &[String]) -> String {
          For more of a long file, use read_file with its path and start_line.\n",
         paths.len()
     );
+    let per_file = (TOTAL_FILE_CHARS / paths.len()).clamp(MIN_FILE_CHARS, FILE_CHARS);
     for p in paths {
         let path = PathBuf::from(p);
-        match files::read_file_max(&path, 1, FILE_CHARS) {
+        match files::read_file_max(&path, 1, per_file) {
             Ok(text) => out.push_str(&text),
             Err(e) => out.push_str(&format!("Could not read {}: {e}", path.display())),
         }

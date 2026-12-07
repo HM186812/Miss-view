@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   PRESETS,
   SUBSCRIPTION_PRESETS,
@@ -7,6 +7,8 @@ import {
   errorKind,
   errorText,
   presetOf,
+  rememberModel,
+  rememberedModel,
   type Caps,
   type Settings,
   type Tier,
@@ -55,49 +57,79 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
   const [filter, setFilter] = useState("");
   /** Typing a model name that is not in the loaded list. */
   const [typing, setTyping] = useState(false);
-  /** Which mode's brain is being edited (onboarding sets up High only). */
+  /** Which mode's brain is being edited (starts on the currently active mode). */
   const [tier, setTier] = useState<Tier>("high");
+  const [tierReady, setTierReady] = useState(Boolean(compact));
+  /** Monotonic counter so slow listModels responses from an older provider never overwrite a newer selection. */
+  const loadSeqRef = useRef(0);
   const preset = presetOf(s.provider);
   /** A monthly plan through its CLI: no URL, no key. */
   const plan = preset.group === "subscription";
   const urlProblem = plan ? null : baseUrlProblem(s.base_url, preset.baseUrl, preset.label);
 
-  /** Fill the model list by itself when it can: local servers, or a stored key. */
+  useEffect(() => {
+    if (compact) return;
+    brain
+      .mode()
+      .then((m) => setTier(m.plan ? "high" : m.mode))
+      .catch(() => {})
+      .finally(() => setTierReady(true));
+  }, [compact]);
+
+  /** Fill the model list by itself when it can: local servers, CLIs, or a stored key. */
   function autoLoad(next: Settings, keyStored: boolean) {
-    if (next.base_url && (!presetOf(next.provider).needsKey || keyStored)) loadModels(next, true);
+    const p = presetOf(next.provider);
+    if (next.base_url && (!p.needsKey || keyStored)) {
+      loadModels(next, true);
+    } else if (p.fallbackModels?.length) {
+      setModels(p.fallbackModels);
+    }
   }
 
   useEffect(() => {
+    if (!tierReady) return;
+    const seq = ++loadSeqRef.current;
     setKey("");
     setModels([]);
     setFilter("");
+    setTyping(false);
     setStatus(null);
     brain.getSettings(tier).then((v) => {
+      if (loadSeqRef.current !== seq) return;
       if (v.settings) {
         setS(v.settings);
         setHasKey(v.has_key);
         autoLoad(v.settings, v.has_key);
       } else if (initialProvider) {
         const d = defaultSettings(initialProvider);
-        setS(d);
+        const last = rememberedModel(initialProvider);
+        const init = last ? { ...d, model: last } : d;
+        setS(init);
         brain.hasKey(initialProvider).then((k) => {
+          if (loadSeqRef.current !== seq) return;
           setHasKey(k);
-          autoLoad(d, k);
+          autoLoad(init, k);
         });
       } else {
         setHasKey(v.has_key);
       }
     });
-  }, [tier]);
+  }, [tier, tierReady]);
 
   function pickProvider(id: string) {
-    const next = { ...defaultSettings(id), share_apps: s.share_apps };
+    const seq = ++loadSeqRef.current;
+    const base = defaultSettings(id);
+    const last = rememberedModel(id);
+    const next = { ...base, model: last ?? base.model, share_apps: s.share_apps };
+    const p = presetOf(id);
     setS(next);
     setKey("");
-    setModels([]);
+    setModels(p.fallbackModels ?? []);
     setFilter("");
+    setTyping(false);
     setStatus(null);
     brain.hasKey(id).then((k) => {
+      if (loadSeqRef.current !== seq) return;
       setHasKey(k);
       autoLoad(next, k);
     });
@@ -107,18 +139,26 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
    *  except that a local server (Ollama, LM Studio) isn't running: an empty list
    *  with no word looks like a bug. */
   async function loadModels(from: Settings = s, quiet = false) {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     if (!quiet) setStatus(null);
+    const fallback = presetOf(from.provider).fallbackModels ?? [];
     try {
       const list = await brain.listModels(from, key);
-      setModels(list);
+      if (loadSeqRef.current !== seq) return;
+      const finalList = list.length ? list : fallback;
+      setModels(finalList);
       setFilter("");
+      if (finalList.length) {
+        setS((cur) => (cur.provider === from.provider && !cur.model.trim() ? { ...cur, model: finalList[0] } : cur));
+      }
       if (!quiet) setStatus(list.length ? `ພົບ ${list.length} model` : "ບໍ່ພົບ model ເລີຍ");
     } catch (err) {
-      setModels([]);
+      if (loadSeqRef.current !== seq) return;
+      setModels(fallback);
       if (!quiet || errorKind(err) === "local_server_down") setStatus(errorText(err));
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) setLoading(false);
     }
   }
 
@@ -148,9 +188,11 @@ export function SettingsPanel({ onSaved, onClose, compact, initialProvider }: Pr
       return;
     }
     try {
-      await brain.saveSettings({ ...s, base_url: s.base_url.trim(), model: s.model.trim() }, key, tier);
+      const cleanModel = s.model.trim();
+      await brain.saveSettings({ ...s, base_url: s.base_url.trim(), model: cleanModel }, key, tier);
+      rememberModel(s.provider, cleanModel);
       const caps = await brain.caps();
-      setStatus(caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກແລ້ວ ✓");
+      setStatus(caps.tools === false ? NO_TOOLS_WARNING : "ບັນທຶກ ແລະ ນຳໃຊ້ທັນທີແລ້ວ ✓");
       onSaved(caps);
     } catch (err) {
       setStatus(`ບັນທຶກບໍ່ໄດ້: ${String(err)}`);

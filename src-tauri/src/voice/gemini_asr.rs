@@ -14,12 +14,12 @@ use std::time::Duration;
 
 pub const BASE: &str = "https://generativelanguage.googleapis.com/v1beta";
 /// Tried in order: the next one when a model is overloaded, rate limited or gone.
-pub const MODELS: &[&str] = &["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+pub const MODELS: &[&str] = &["gemini-3.8-flash", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
 const TIMEOUT: Duration = Duration::from_secs(25);
 
-const INSTRUCTION: &str = "Transcribe the speech in this audio exactly as spoken. The speaker usually talks Lao, \
-sometimes English or a mix. Write Lao in Lao script (never Thai script) and English in Latin letters. \
-Output only the transcript, with no notes or quotes. If there is no speech, output nothing.";
+const INSTRUCTION: &str = "Transcribe the speech in this audio exactly as spoken. The speaker talks Lao, \
+Thai, English, or a mix. Write Lao in Lao script (never write Lao words in Thai script), Thai in Thai script, \
+and English in Latin letters. Output only the transcript, with no notes or quotes. If there is no speech, output nothing.";
 
 pub struct GeminiAsr {
     pub http: reqwest::Client,
@@ -74,8 +74,32 @@ fn next_model(e: &BrainError) -> bool {
     matches!(e, BrainError::ServerBusy(_) | BrainError::RateLimited(_) | BrainError::ModelNotFound(_) | BrainError::ModelRetired(_) | BrainError::Timeout(_))
 }
 
+/// Trim leading/trailing silence (keeping 100 ms padding) and gently boost
+/// quiet mic recordings so STT stays accurate without clipping.
+pub fn prepare_audio(samples: &[f32]) -> Vec<f32> {
+    if samples.len() < 160 {
+        return samples.to_vec();
+    }
+    const SILENCE: f32 = 0.008;
+    let pad = (super::mic::RATE as usize) / 10; // 100 ms
+    let first = samples.iter().position(|s| s.abs() >= SILENCE);
+    let last = samples.iter().rposition(|s| s.abs() >= SILENCE);
+    let slice = match (first, last) {
+        (Some(a), Some(b)) => &samples[a.saturating_sub(pad)..(b + 1 + pad).min(samples.len())],
+        _ => samples,
+    };
+    let peak = slice.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    if peak > 0.02 && peak < 0.6 {
+        let gain = (0.85 / peak).min(8.0);
+        slice.iter().map(|s| (s * gain).clamp(-1.0, 1.0)).collect()
+    } else {
+        slice.to_vec()
+    }
+}
+
 fn body(samples: &[f32]) -> Value {
-    let wav = base64::engine::general_purpose::STANDARD.encode(wav16k(samples));
+    let clean = prepare_audio(samples);
+    let wav = base64::engine::general_purpose::STANDARD.encode(wav16k(&clean));
     json!({
         "contents": [{ "role": "user", "parts": [
             { "text": INSTRUCTION },
@@ -150,6 +174,17 @@ mod tests {
 
     fn answer(text: &str) -> String {
         json!({ "candidates": [{ "content": { "parts": [{ "text": text }] } }] }).to_string()
+    }
+
+    #[test]
+    fn trims_silence_and_normalizes_quiet_audio() {
+        let mut s = vec![0.0f32; 4000];
+        s.extend(std::iter::repeat_n(0.1f32, 320));
+        s.extend(std::iter::repeat_n(0.0f32, 4000));
+        let out = prepare_audio(&s);
+        assert!(out.len() < s.len(), "leading/trailing silence should be trimmed");
+        let peak = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak > 0.7 && peak <= 1.0, "quiet audio should be boosted safely: {peak}");
     }
 
     #[test]

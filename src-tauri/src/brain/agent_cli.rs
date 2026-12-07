@@ -59,7 +59,7 @@ impl Kind {
             ],
             // Aliases from code.claude.com/docs/en/cli-reference (--model).
             Self::ClaudeCli => &["default", "opus", "sonnet", "haiku", "fable"],
-            Self::CodexCli => &["default"],
+            Self::CodexCli => &["default", "gpt-5.4", "gpt-5.3-codex", "gpt-5.2-codex"],
         };
         list.iter().map(|s| s.to_string()).collect()
     }

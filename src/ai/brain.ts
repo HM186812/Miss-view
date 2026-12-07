@@ -15,6 +15,8 @@ export interface Preset {
   baseUrl: string;
   needsKey: boolean;
   defaultModel?: string;
+  /** Fallback model choices shown before/when live model listing isn't available. */
+  fallbackModels?: string[];
   modelHint: string;
   /** Group in the provider list. Default "api". */
   group?: "subscription" | "api" | "local";
@@ -96,9 +98,18 @@ export const PRESETS: Preset[] = [
     baseUrl: "https://api.anthropic.com/v1",
     needsKey: true,
     defaultModel: "claude-opus-5-5",
+    fallbackModels: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"],
     modelHint: "claude-opus-5-5",
   },
-  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", needsKey: true, modelHint: "ກົດ ↻ ເພື່ອເລືອກ model" },
+  {
+    id: "openai",
+    label: "OpenAI",
+    baseUrl: "https://api.openai.com/v1",
+    needsKey: true,
+    defaultModel: "gpt-4o",
+    fallbackModels: ["gpt-4o", "gpt-4o-mini", "o3-mini"],
+    modelHint: "ກົດ ↻ ເພື່ອເລືອກ model",
+  },
   {
     id: "ollama",
     label: "Ollama (ໃນເຄື່ອງ)",
@@ -120,7 +131,9 @@ export const PRESETS: Preset[] = [
     label: "Google Gemini (AI Studio)",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     needsKey: true,
-    modelHint: "ແນະນຳ: gemini-3.8-flash ຫຼື gemini-3-flash-preview",
+    defaultModel: "gemini-2.5-flash",
+    fallbackModels: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+    modelHint: "ແນະນຳ: gemini-2.5-flash ຫຼື gemini-2.5-pro",
   },
   {
     id: "nous",
@@ -129,10 +142,43 @@ export const PRESETS: Preset[] = [
     needsKey: true,
     modelHint: "ເອົາ key ຈາກ portal.nousresearch.com, ແລ້ວກົດ ↻",
   },
-  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", needsKey: true, modelHint: "ກົດ ↻ ເພື່ອເລືອກ model" },
-  { id: "nvidia", label: "NVIDIA", baseUrl: "https://integrate.api.nvidia.com/v1", needsKey: true, modelHint: "ກົດ ↻ ເພື່ອເລືອກ model" },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1",
+    needsKey: true,
+    fallbackModels: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4", "openai/gpt-4o"],
+    modelHint: "ກົດ ↻ ເພື່ອເລືອກ model",
+  },
+  {
+    id: "nvidia",
+    label: "NVIDIA",
+    baseUrl: "https://integrate.api.nvidia.com/v1",
+    needsKey: true,
+    fallbackModels: ["meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-r1"],
+    modelHint: "ກົດ ↻ ເພື່ອເລືອກ model",
+  },
   { id: "custom", label: "ອື່ນໆ (OpenAI-compatible)", baseUrl: "", needsKey: false, modelHint: "model id" },
 ];
+
+/** Remember the last model chosen per provider so switching back restores it. */
+export function rememberModel(provider: string, model: string): void {
+  const m = model.trim();
+  if (!provider || !m) return;
+  try {
+    localStorage.setItem(`viwe.lastModel.${provider}`, m);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function rememberedModel(provider: string): string | null {
+  try {
+    return localStorage.getItem(`viwe.lastModel.${provider}`) || null;
+  } catch {
+    return null;
+  }
+}
 
 export function presetOf(id: string): Preset {
   return PRESETS.find((p) => p.id === id) ?? SUBSCRIPTION_PRESETS.find((p) => p.id === id) ?? PRESETS[PRESETS.length - 1];
@@ -270,6 +316,22 @@ export function formatTokens(n: number): string {
   return String(n);
 }
 
+export interface CheckpointSummary {
+  id: string;
+  kind: "chat" | "job";
+  title: string;
+  chat_id: number;
+  error: string;
+  updated_at: number;
+}
+
+export interface SkillSuggestion {
+  signature: string;
+  sample_prompt: string;
+  steps_summary: string;
+  count: number;
+}
+
 export const brain = {
   send: (
     text: string,
@@ -278,6 +340,8 @@ export const brain = {
     files: string[] = [],
     /** An earlier message (and her answer) this one replies to. */
     replyTo: { user: string; reply: string } | null = null,
+    /** Attach a live screenshot of the primary monitor with this message. */
+    watchScreen = false,
   ) =>
     invoke<Reply>("chat_send", {
       text,
@@ -286,6 +350,7 @@ export const brain = {
       files: files.length ? files : null,
       replyTo,
       monthStart: periodStarts().monthStart,
+      watchScreen: watchScreen || null,
     }),
   /** Pick pictures and documents to attach (paths; empty if cancelled). */
   attachPick: () => invoke<string[]>("attach_pick"),
@@ -329,6 +394,13 @@ export const brain = {
   resetMemory: () => invoke<void>("reset_memory"),
   openMemories: () => invoke<void>("open_memories"),
   openPersonality: () => invoke<void>("open_personality"),
+  checkpointList: () => invoke<CheckpointSummary[]>("checkpoint_list"),
+  checkpointDismiss: (id: string) => invoke<CheckpointSummary[]>("checkpoint_dismiss", { id }),
+  skillSuggestionsList: () => invoke<SkillSuggestion[]>("skill_suggestions_list"),
+  skillSuggestionDismiss: (signature: string) => invoke<SkillSuggestion[]>("skill_suggestion_dismiss", { signature }),
+  chatResume: (id: string, localTime: string) =>
+    invoke<Reply>("chat_resume", { id, localTime, monthStart: periodStarts().monthStart }),
+  jobResume: (id: string) => invoke<number>("agent_job_resume", { id }),
 };
 
 /** e.g. "Sunday 16 November, 22:10" in the user's own time zone. */

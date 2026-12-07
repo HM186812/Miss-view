@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 /// No output for this long = give up (these CLIs think before they speak).
-const QUIET_SECS: u64 = 180;
+const QUIET_SECS: u64 = 240;
 
 pub struct SubscriptionProvider {
     pub kind: Kind,
@@ -36,11 +36,20 @@ impl SubscriptionProvider {
     }
 }
 
+/// Collect every image in the request: both user-attached pictures and
+/// screenshots returned by tool calls (`screenshot`).
+fn collect_images(req: &ChatRequest) -> Vec<&super::ImageData> {
+    req.messages
+        .iter()
+        .flat_map(|m| m.images.iter().chain(m.results.iter().filter_map(|r| r.image.as_ref())))
+        .collect()
+}
+
 #[async_trait::async_trait]
 impl Provider for SubscriptionProvider {
     async fn chat(&self, req: ChatRequest, on_chunk: &(dyn Fn(String) + Send + Sync)) -> anyhow::Result<ChatReply> {
         // Tools in `req` are offered via the system prompt and parsed from `<tool_call>` tags.
-        let images: Vec<&super::ImageData> = req.messages.iter().flat_map(|m| &m.images).collect();
+        let images = collect_images(&req);
         let missing = || BrainError::AgentCli(agent_cli::error_detail("missing", self.kind, ""));
         let (program, mut args) = agent_cli::program(self.kind).ok_or_else(missing)?;
         let dir = RunDir::new()?;
@@ -309,6 +318,31 @@ mod tests {
         };
         let e = classify(&go(&run, &|_| {}).unwrap_err());
         assert!(matches!(&e, BrainError::AgentCli(d) if d.starts_with("missing|Claude Code|")), "{e:?}");
+    }
+
+    #[test]
+    fn collects_images_from_both_user_messages_and_tool_results() {
+        use crate::brain::{ImageData, Msg, Role, ToolResult};
+        let mut user = Msg::new(Role::User, "hi");
+        user.images.push(ImageData { media_type: "image/png".into(), base64: "u1".into() });
+        let mut tool_msg = Msg::new(Role::User, "");
+        tool_msg.results.push(ToolResult {
+            call_id: "c1".into(),
+            text: "Screenshot".into(),
+            image: Some(ImageData { media_type: "image/jpeg".into(), base64: "s1".into() }),
+            is_error: false,
+        });
+        let req = ChatRequest {
+            system_stable: String::new(),
+            system_memory: String::new(),
+            messages: vec![user, tool_msg],
+            max_tokens: 100,
+            tools: Vec::new(),
+        };
+        let imgs = collect_images(&req);
+        assert_eq!(imgs.len(), 2);
+        assert_eq!(imgs[0].base64, "u1");
+        assert_eq!(imgs[1].base64, "s1");
     }
 
     #[test]

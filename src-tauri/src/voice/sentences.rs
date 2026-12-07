@@ -3,7 +3,7 @@
 
 /// Lao seldom uses sentence punctuation; clauses are separated by spaces.
 /// Past this many chars we break at the last space instead of waiting.
-const SOFT_LIMIT: usize = 70;
+const SOFT_LIMIT: usize = 90;
 /// Never hold more than this without speaking.
 const HARD_LIMIT: usize = 220;
 

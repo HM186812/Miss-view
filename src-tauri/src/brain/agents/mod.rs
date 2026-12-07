@@ -4,6 +4,7 @@
 //! a code verifier check each draft; after that the user is asked once
 //! before the work is saved in the knowledge base.
 
+pub mod custom;
 pub mod devil;
 pub mod pipeline;
 pub mod run;

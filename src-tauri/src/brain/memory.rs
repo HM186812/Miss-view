@@ -76,6 +76,8 @@ impl Memory {
         db.execute_batch("PRAGMA journal_mode = WAL;")?;
         db.execute_batch(SCHEMA)?;
         super::chats::migrate(&db)?;
+        super::checkpoint::migrate(&db)?;
+        super::patterns::migrate(&db)?;
         Ok(Self { db, memories_path: dir.join("memories.md") })
     }
 
@@ -84,6 +86,8 @@ impl Memory {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(SCHEMA).unwrap();
         super::chats::migrate(&db).unwrap();
+        super::checkpoint::migrate(&db).unwrap();
+        super::patterns::migrate(&db).unwrap();
         Self { db, memories_path: dir.join("memories.md") }
     }
 

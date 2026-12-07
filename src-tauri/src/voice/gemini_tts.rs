@@ -77,7 +77,28 @@ impl GeminiTts {
     }
 
     /// Stream one sentence; `sink` gets ≥0.25 s pieces and returns false to stop.
+    /// Retries once on transient errors before any audio has been handed to `sink`.
     fn stream(&self, text: &str, sink: &mut dyn FnMut(Audio) -> bool) -> std::result::Result<(), BrainError> {
+        let mut tries = 0usize;
+        loop {
+            let mut emitted = false;
+            let mut wrapped = |a: Audio| {
+                emitted = true;
+                sink(a)
+            };
+            match self.stream_once(text, &mut wrapped) {
+                Ok(()) => return Ok(()),
+                Err(e) if !emitted && tries == 0 && is_retryable_tts(&e) => {
+                    eprintln!("Gemini TTS transient error: {e}; retrying once in 1.5s");
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn stream_once(&self, text: &str, sink: &mut dyn FnMut(Audio) -> bool) -> std::result::Result<(), BrainError> {
         use futures_util::StreamExt;
         let url = format!("{}/interactions", self.base.trim_end_matches('/'));
         tauri::async_runtime::block_on(async {
@@ -86,10 +107,10 @@ impl GeminiTts {
                 .post(&url)
                 .header("x-goog-api-key", &self.key)
                 .json(&self.body(text))
-                .timeout(Duration::from_secs(60))
+                .timeout(Duration::from_secs(45))
                 .send()
                 .await
-                .map_err(|e| from_transport(&e, &url))?;
+                .map_err(|e| if e.is_timeout() { BrainError::Timeout(45) } else { from_transport(&e, &url) })?;
             let status = resp.status();
             if !status.is_success() {
                 let body = resp.text().await.unwrap_or_default();
@@ -98,7 +119,11 @@ impl GeminiTts {
             let mut parser = SseParser::default();
             let mut pcm = Pcm::default();
             let mut bytes = resp.bytes_stream();
-            while let Some(chunk) = bytes.next().await {
+            let chunk_limit = Duration::from_secs(25);
+            while let Some(chunk) = tokio::time::timeout(chunk_limit, bytes.next())
+                .await
+                .map_err(|_| BrainError::Timeout(chunk_limit.as_secs()))?
+            {
                 let chunk = chunk.map_err(|e| from_transport(&e, &url))?;
                 for ev in parser.push(&chunk) {
                     if !pcm.take(&ev, &self.model, sink)? {
@@ -112,6 +137,10 @@ impl GeminiTts {
             pcm.finish(sink)
         })
     }
+}
+
+fn is_retryable_tts(e: &BrainError) -> bool {
+    matches!(e, BrainError::ServerBusy(_) | BrainError::Timeout(_) | BrainError::Offline)
 }
 
 /// Collects audio from stream events and hands it on in pieces.

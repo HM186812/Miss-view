@@ -77,20 +77,34 @@ impl CharacterSettings {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+fn yes() -> bool {
+    true
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct GeneralSettings {
     /// Quiet mode: no speaking aloud, and she stays put instead of wandering.
     pub quiet: bool,
     /// First-run setup finished (or skipped).
     pub onboarded: bool,
+    /// Show the floating now-playing music tag; off stays off until turned back on.
+    #[serde(default = "yes")]
+    pub show_player: bool,
 }
 
-/// What the character window needs to know; sent as `appearance-changed`.
+impl Default for GeneralSettings {
+    fn default() -> Self {
+        Self { quiet: false, onboarded: false, show_player: true }
+    }
+}
+
+/// What the character & player windows need to know; sent as `appearance-changed`.
 #[derive(Serialize, Clone)]
 pub struct Appearance {
     pub character: CharacterSettings,
     pub quiet: bool,
+    pub show_player: bool,
 }
 
 pub fn character(app: &AppHandle) -> CharacterSettings {
@@ -102,7 +116,8 @@ pub fn general(app: &AppHandle) -> GeneralSettings {
 }
 
 fn appearance(app: &AppHandle) -> Appearance {
-    Appearance { character: character(app), quiet: general(app).quiet }
+    let g = general(app);
+    Appearance { character: character(app), quiet: g.quiet, show_player: g.show_player }
 }
 
 fn broadcast(app: &AppHandle) {
@@ -163,6 +178,18 @@ pub fn set_quiet(app: AppHandle, quiet: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn set_show_player(app: AppHandle, show: bool) -> Result<(), String> {
+    let mut g = general(&app);
+    g.show_player = show;
+    save(&app, "general", &g)?;
+    if let Some(item) = app.try_state::<crate::PlayerItem>() {
+        let _ = item.0.set_checked(show);
+    }
+    broadcast(&app);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn finish_onboarding(app: AppHandle) -> Result<(), String> {
     let mut g = general(&app);
     g.onboarded = true;
@@ -216,6 +243,6 @@ mod tests {
         let c: CharacterSettings = serde_json::from_str(r#"{"scale":1.2}"#).unwrap();
         assert_eq!(c.speed, 1.0);
         let g: GeneralSettings = serde_json::from_str("{}").unwrap();
-        assert!(!g.quiet && !g.onboarded);
+        assert!(!g.quiet && !g.onboarded && g.show_player);
     }
 }

@@ -295,7 +295,8 @@ impl Provider for OpenAiCompat {
             stream_options: true,
             ollama: super::ollama::is_ollama(&self.base_url),
         };
-        let limit = super::wait::limit_for(&self.base_url);
+        let first_limit = super::wait::first_limit_for(&self.base_url);
+        let chunk_limit = super::wait::chunk_limit_for(&self.base_url);
         let mut tries = 0;
         let resp = loop {
             let body = request_body(&self.model, &req, body_opts);
@@ -303,9 +304,23 @@ impl Provider for OpenAiCompat {
             if let Some(key) = self.api_key.as_deref().filter(|k| !k.is_empty()) {
                 http = http.bearer_auth(key);
             }
-            let resp = super::wait::within(limit, http.send())
-                .await?
-                .map_err(|e| from_transport(&e, &self.base_url))?;
+            let sent = match super::wait::within(first_limit, http.send()).await {
+                Ok(Ok(r)) => Ok(r),
+                Ok(Err(e)) => Err(from_transport(&e, &self.base_url)),
+                Err(e) => Err(e),
+            };
+            let resp = match sent {
+                Ok(r) => r,
+                Err(err) => {
+                    if let Some(pause) = super::wait::retry_pause_transient(&err, tries) {
+                        eprintln!("AI transport: {err}; sending again in {pause:?}");
+                        tries += 1;
+                        tokio::time::sleep(pause).await;
+                        continue;
+                    }
+                    return Err(err.into());
+                }
+            };
             let status = resp.status();
             if status.is_success() {
                 break resp;
@@ -347,7 +362,7 @@ impl Provider for OpenAiCompat {
                 truncated = true;
             }
         };
-        'outer: while let Some(bytes) = super::wait::within(limit, stream.next()).await? {
+        'outer: while let Some(bytes) = super::wait::within(chunk_limit, stream.next()).await? {
             let bytes = bytes.map_err(|e| from_transport(&e, &self.base_url))?;
             for ev in parser.push(&bytes) {
                 if ev.data.trim() == "[DONE]" {

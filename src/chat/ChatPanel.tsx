@@ -8,9 +8,11 @@ import {
   isPose,
   localTimeString,
   needsSettings,
+  type CheckpointSummary,
   type OpenChat,
   type Pose,
   type SavedWork,
+  type SkillSuggestion,
 } from "../ai/brain";
 import { voice, type ListenPhase } from "../voice/voice";
 import { tools, type Step } from "../tools/tools";
@@ -20,7 +22,7 @@ import "@fontsource/noto-sans-lao/600.css";
 import "./chat.css";
 import "./log.css";
 import "./chat-items.css";
-import { JobsBar } from "../agents/JobsBar";
+import { StatusDock } from "./StatusDock";
 import { ChatList } from "./ChatList";
 import { ReplyBubble, SentList } from "./ChatLog";
 import { type Attached } from "./images";
@@ -54,12 +56,14 @@ interface Props {
   phase: ListenPhase;
   /** Tool steps of the message being answered. */
   steps: Step[];
+  /** True while Viwe is actively controlling the screen (auto-collapses chat). */
+  controlling?: boolean;
   /** A new message is about to be sent (clear old steps). */
   onSendStart: () => void;
 }
 
 export function ChatPanel(props: Props) {
-  const { onTalk, onReplyDone, onOpenSettings, onClose, voiceInput, voiceNotice, phase, steps, onSendStart } = props;
+  const { onTalk, onReplyDone, onOpenSettings, onClose, voiceInput, voiceNotice, phase, steps, controlling = false, onSendStart } = props;
   /** Files she wrote while answering the current message (shown under her answer). */
   const [liveWorks, setLiveWorks] = useState<SavedWork[]>([]);
   /** The open chat (0 = a new one, saved with its first message). */
@@ -77,6 +81,13 @@ export function ChatPanel(props: Props) {
     }
   });
   const [streaming, setStreaming] = useState("");
+  const [retryStatus, setRetryStatus] = useState<string | null>(null);
+  /** Compact 1-line mode to keep the desktop uncluttered during multi-step tasks. */
+  const [compact, setCompact] = useState(false);
+  /** Always starts OFF for privacy; cleared automatically on emergency stop. */
+  const [watchScreen, setWatchScreen] = useState(false);
+  const watchRef = useRef(false);
+  watchRef.current = watchScreen;
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -129,6 +140,22 @@ export function ChatPanel(props: Props) {
     if (t.files.length) setDocs((d) => addDocs(d, t.files.map((path) => ({ path, name: baseName(path) }))).docs);
     inputRef.current?.focus();
   }
+
+  // Auto-collapse chat into Compact Mode while Viwe is controlling the screen so
+  // the chat window never covers the app she is clicking or typing in.
+  useEffect(() => {
+    if (controlling) setCompact(true);
+  }, [controlling]);
+
+  // Retry progress during transient disconnects ("ກຳລັງລອງເຊື່ອມຕໍ່ໃໝ່…").
+  useEffect(() => {
+    const off = listen<string>("reply-status", ({ payload }) => {
+      setRetryStatus(payload || null);
+    });
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
 
   // A file she wrote: show it under the answer being written.
   useEffect(() => {
@@ -186,6 +213,7 @@ export function ChatPanel(props: Props) {
   // messages: they go back to the input box instead of being sent.
   useEffect(() => {
     const off = listen("tool-stopped", () => {
+      setWatchScreen(false);
       const r = takeQueued(live.current.turns, live.current.input);
       if (r.turns === live.current.turns) return;
       const waiting = live.current.turns.flatMap((t) => (t.status === "queued" ? [queuedFiles.current.get(t.key)] : []));
@@ -250,6 +278,7 @@ export function ChatPanel(props: Props) {
         images.map(({ media_type, base64 }) => ({ media_type, base64 })),
         files.map((f) => f.path),
         quote,
+        watchRef.current,
       );
       const text = [reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…";
       const { steps: done, works, secs } = reply.extra;
@@ -270,6 +299,47 @@ export function ChatPanel(props: Props) {
     } finally {
       unlisten?.();
       setStreaming("");
+      setBusy(false);
+      busyRef.current = false;
+      setReplies((n) => n + 1);
+    }
+  }
+
+  async function resumeChat(cp: CheckpointSummary) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    const key = ++keyRef.current;
+    onSendStart();
+    setNotice(null);
+    setSuggest(null);
+    setStreaming("");
+    setLiveWorks([]);
+    setBusy(true);
+    setTurns((t) => [...t, { ...newTurn(key, `↺ ເຮັດຕໍ່: ${cp.title}`, 0, [], ""), status: "answering" }]);
+    setOpenKey(key);
+    let talking = false;
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await listen<string>("reply-chunk", ({ payload }) => {
+        if (!talking) {
+          talking = true;
+          onTalk();
+        }
+        setStreaming((s) => s + payload);
+      });
+      const reply = await brain.chatResume(cp.id, localTimeString());
+      const text = [reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…";
+      const { steps: done, works, secs } = reply.extra;
+      setTurns((t) => patchTurn(t, key, { status: "done", id: reply.message, reply: text, steps: done, works, secs }));
+      setChatId(reply.chat);
+      onReplyDone(isPose(reply.pose) ? reply.pose : null, reply.spoken);
+    } catch (err) {
+      onReplyDone(null, false);
+      setTurns((t) => patchTurn(t, key, { status: "failed", reply: errorText(err) }));
+    } finally {
+      unlisten?.();
+      setStreaming("");
+      setRetryStatus(null);
       setBusy(false);
       busyRef.current = false;
       setReplies((n) => n + 1);
@@ -381,9 +451,49 @@ export function ChatPanel(props: Props) {
 
   const listening =
     phase === "listening" ? "🎙️ ກຳລັງຟັງ… (ປ່ອຍປຸ່ມເມື່ອເວົ້າແລ້ວ)" : phase === "transcribing" ? "✍️ ກຳລັງແປງສຽງ…" : null;
-  const bubble = listening ?? notice;
+  const bubble = listening ?? retryStatus ?? notice;
   const waiting = turns.filter((t) => t.status === "queued").length;
   const sendable = canSend(input, pics.length, docs.length);
+  const activeStep = [...steps].reverse().find((s) => s.status === "running" || s.status === "asking");
+  const compactText =
+    listening ??
+    retryStatus ??
+    (controlling
+      ? activeStep
+        ? `ກຳລັງເຮັດ: ${activeStep.summary}`
+        : "ກຳລັງຄວບຄຸມໜ້າຈໍ…"
+      : busy
+        ? activeStep
+          ? `${activeStep.summary} (${elapsed}s)`
+          : `ກຳລັງຕອບ… ${elapsed}s`
+        : watchScreen
+          ? "ກຳລັງເບິ່ງໜ້າຈໍ"
+          : "Miss Viwe ພ້ອມແລ້ວ");
+
+  if (compact) {
+    return (
+      <div className="chat compact" data-hit>
+        <div className="chat-compact-bar" role="status">
+          <span className={`status-dock-dot ${busy || controlling || watchScreen ? "live" : ""}`} aria-hidden />
+          <span className="chat-compact-text" title={compactText}>
+            {compactText}
+          </span>
+          {(busy || controlling) && (
+            <button type="button" className="chat-btn stop" onClick={() => tools.stop()} aria-label="ຢຸດ" title="ຢຸດການເຮັດວຽກ (Esc)">
+              <Glyph name="stop" size={14} />
+            </button>
+          )}
+          <button type="button" className="chat-btn" onClick={() => setCompact(false)} aria-label="ຂະຫຍາຍກ່ອງລົມ" title="ຂະຫຍາຍກ່ອງລົມ">
+            <Glyph name="expand" size={15} />
+          </button>
+          <button type="button" className="chat-btn" onClick={onClose} aria-label="ປິດກ່ອງລົມ" title="ປິດ">
+            <Glyph name="close" size={15} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`chat ${attach.dragging ? "dropping" : ""}`} data-hit>
       {showChats && (
@@ -432,7 +542,18 @@ export function ChatPanel(props: Props) {
           <span className="mode-dot high" aria-hidden /> ສະຫຼັບເປັນໂມດລະດັບສູງ ແລ້ວເຮັດຕໍ່
         </button>
       )}
-      <JobsBar onError={setNotice} />
+      <StatusDock
+        busy={busy}
+        watchScreen={watchScreen}
+        onStopWatch={() => setWatchScreen(false)}
+        onResumeChat={resumeChat}
+        onCreateSkill={(s: SkillSuggestion) =>
+          enqueue(
+            `ຊ່ວຍສະຫຼຸບຂັ້ນຕອນວຽກທີ່ຂ້ອຍເຮັດຊໍ້າ ${s.count} ຄັ້ງນີ້ (${s.signature}) ແລ້ວສ້າງເປັນ Skill ບັນທຶກໄວ້ໃຊ້ງານຕໍ່ດ້ວຍ install_skill ໃຫ້ແດ່.\nຕົວຢ່າງຄຳສັ່ງ: ${s.sample_prompt}\nຂັ້ນຕອນຫຼ້າສຸດ: ${s.steps_summary}`,
+          )
+        }
+        onError={setNotice}
+      />
       <Outgoing
         replyTo={replyTo}
         onUnreply={() => setReplyTo(null)}
@@ -470,6 +591,16 @@ export function ChatPanel(props: Props) {
         />
         <div className="chat-tools">
           <ModeButton refresh={replies} disabled={busy} />
+          <button
+            type="button"
+            className={`chat-btn ${watchScreen ? "watching" : ""}`}
+            onClick={() => setWatchScreen((w) => !w)}
+            aria-pressed={watchScreen}
+            aria-label="ເບິ່ງໜ້າຈໍ"
+            title={watchScreen ? "ກຳລັງເບິ່ງໜ້າຈໍ: ກົດເພື່ອປິດ (ຫຼື ກົດ Ctrl+Alt+P)" : "ເປີດໃຫ້ Miss Viwe ເບິ່ງໜ້າຈໍປັດຈຸບັນອັດຕະໂນມັດຕອນຖາມ"}
+          >
+            <Glyph name="eye" />
+          </button>
           <button
             type="button"
             className="chat-btn"
@@ -529,6 +660,9 @@ export function ChatPanel(props: Props) {
             title={busy ? "ສົ່ງ (ລໍຄິວ: ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ)" : "ສົ່ງ (Enter) · ແຖວໃໝ່: Shift+Enter"}
           >
             <Glyph name="send" />
+          </button>
+          <button type="button" className="chat-btn" onClick={() => setCompact(true)} aria-label="ຫຍໍ້ກ່ອງລົມ" title="ຫຍໍ້ເຫຼືອ 1 ແຖວ (Compact Mode)">
+            <Glyph name="collapse" />
           </button>
           <button type="button" className="chat-btn" onClick={onClose} aria-label="ປິດກ່ອງລົມ" title="ປິດ">
             <Glyph name="close" />

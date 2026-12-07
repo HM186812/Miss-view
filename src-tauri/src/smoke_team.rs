@@ -67,7 +67,7 @@ pub async fn check_team(app: &AppHandle) -> Result<String, String> {
     let draft = "# ທົດສອບທີມ\n\nງານທົດສອບຂອງ smoke test: ທີມໄດ້ຮັບວຽກ, ຂຽນ, ຜ່ານການກວດ ແລະ ໄປຮອດບັດຂໍບັນທຶກ.";
     let base = fake_brain(vec![draft, r#"{"pass": true, "problems": []}"#]).map_err(|e| e.to_string())?;
     let settings = Settings { provider: "custom".into(), base_url: base, model: "smoke".into(), share_apps: false };
-    let job = Job { title: "smoke test".into(), brief: "Write two lines about the team for a smoke test.".into(), section: "notes".into(), project: None };
+    let job = Job { title: "smoke test".into(), brief: "Write two lines about the team for a smoke test.".into(), section: "notes".into(), project: None, start_round: 0, resume_feedback: None, custom_label: None, custom_prompt: None };
     let id = run::start(app, Agent::Creative, job, settings, None)?;
 
     let at = wait_for(app, id, |s| matches!(s, Stage::Saving), Duration::from_secs(30)).await?;

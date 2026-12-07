@@ -16,6 +16,9 @@ const TICK: Duration = Duration::from_millis(100);
 const WINDOW: usize = 512;
 /// Shorter than this is a cough or a click, not speech.
 const MIN_UTTERANCE_S: f32 = 0.4;
+/// Wait briefly after Viwe stops speaking before listening again so speaker
+/// echo does not immediately re-trigger VAD.
+const ECHO_COOLDOWN: Duration = Duration::from_millis(350);
 
 /// Bumped on every start/stop; a loop from an older call ends itself.
 pub static CALL_GEN: AtomicU64 = AtomicU64::new(0);
@@ -29,7 +32,7 @@ fn vad(model: &str) -> Option<VoiceActivityDetector> {
         silero_vad: SileroVadModelConfig {
             model: Some(model.to_string()),
             threshold: 0.5,
-            min_silence_duration: 0.6,
+            min_silence_duration: 0.9,
             min_speech_duration: 0.25,
             window_size: WINDOW as i32,
             max_speech_duration: 20.0,
@@ -100,13 +103,19 @@ fn run(app: AppHandle, gen: u64, model: String) {
     };
     let mut pending: Vec<f32> = Vec::new();
     let mut last_state = "listening";
+    let mut busy_until: Option<std::time::Instant> = None;
     while is_on(gen) {
         std::thread::sleep(TICK);
         let v = app.state::<VoiceState>();
         let samples = v.mic.drain();
         let thinking = app.try_state::<crate::brain::commands::BrainState>().is_some_and(|b| b.is_busy());
-        // Half-duplex: drop audio while she thinks or talks.
-        if thinking || v.speaker.is_speaking() || v.listening.load(Ordering::SeqCst) {
+        let active_busy = thinking || v.speaker.is_speaking() || v.listening.load(Ordering::SeqCst);
+        if active_busy {
+            busy_until = Some(std::time::Instant::now() + ECHO_COOLDOWN);
+        }
+        let in_cooldown = busy_until.is_some_and(|t| std::time::Instant::now() < t);
+        // Half-duplex + echo tail cooldown: drop audio while she thinks/talks and briefly after.
+        if active_busy || in_cooldown {
             pending.clear();
             vad.reset();
             if last_state != "busy" {

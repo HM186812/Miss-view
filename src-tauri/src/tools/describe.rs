@@ -58,6 +58,7 @@ pub fn describe(name: &str, input: &Value) -> String {
             let warn = if input.get("replace").and_then(Value::as_bool) == Some(true) { " ⚠ ແທນ skill ເກົ່າ" } else { "" };
             format!("{}{warn}", s("name"))
         }
+        "create_agent" => format!("{} ({})", s("label"), s("id")),
         _ => String::new(),
     };
     if detail.is_empty() { label.to_string() } else { format!("{label}: {detail}") }

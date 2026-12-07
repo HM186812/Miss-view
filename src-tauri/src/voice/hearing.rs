@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 /// After Gemini fails, use the local model for this long (no 25 s wait per sentence when offline).
-const BACKOFF: Duration = Duration::from_secs(60);
+const BACKOFF: Duration = Duration::from_secs(20);
 static FAILED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 impl VoiceState {
@@ -42,7 +42,13 @@ impl VoiceState {
                 }
                 Err(e) => {
                     eprintln!("Gemini speech: {e}; using the local model");
-                    *FAILED_AT.lock().unwrap() = Some(Instant::now());
+                    let has_local = {
+                        let s = self.settings();
+                        models::find(&s.asr_model).is_some_and(|m| models::is_installed(&self.root, m))
+                    };
+                    if has_local {
+                        *FAILED_AT.lock().unwrap() = Some(Instant::now());
+                    }
                     emit_error(app, "lao_asr", super::gemini_tts::kind(&e));
                 }
             }

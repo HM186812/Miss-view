@@ -16,6 +16,10 @@ pub const TOOL_ROUNDS: usize = 6;
 const DRAFT_TOKENS: u32 = 8_000;
 const REVIEW_TOKENS: u32 = 1_500;
 
+pub use crate::brain::compact::compact_old_results;
+#[cfg(test)]
+pub use crate::brain::compact::OLD_RESULT_CHARS;
+
 /// What the pipeline needs from the app (faked in tests).
 #[async_trait::async_trait]
 pub trait JobIo: Send + Sync {
@@ -25,6 +29,8 @@ pub trait JobIo: Send + Sync {
     /// Tokens a request used (counted in the month's spending).
     fn usage(&self, u: &Usage);
     fn cancelled(&self) -> bool;
+    /// Persist progress after a completed stage so the job can resume on failure.
+    fn checkpoint(&self, _round: usize, _draft: Option<&str>, _problems: &[String]) {}
 }
 
 /// How a job can end before it is saved.
@@ -45,11 +51,35 @@ pub struct Outcome {
 }
 
 pub async fn produce(provider: &dyn Provider, agent: Agent, brief: &str, tools: &[ToolSpec], io: &dyn JobIo) -> Result<Outcome, JobError> {
-    let mut feedback: Option<(String, Vec<String>)> = None;
-    let mut round = 0;
+    produce_from(provider, agent, brief, tools, io, 0, None, None).await
+}
+
+/// Run the pipeline starting from a saved checkpoint (`start_round` and optional
+/// prior `(draft, problems)`). If `problems` is empty and `draft` is present,
+/// skips straight to reviewing that draft.
+#[allow(clippy::too_many_arguments)]
+pub async fn produce_from(
+    provider: &dyn Provider,
+    agent: Agent,
+    brief: &str,
+    tools: &[ToolSpec],
+    io: &dyn JobIo,
+    start_round: usize,
+    initial_feedback: Option<(String, Vec<String>)>,
+    custom_prompt: Option<&str>,
+) -> Result<Outcome, JobError> {
+    let mut feedback = initial_feedback;
+    let mut round = start_round.min(MAX_FIXES);
     loop {
-        io.stage(Stage::Working { round });
-        let draft = draft(provider, agent, brief, feedback.as_ref(), tools, io).await?;
+        let draft = match &feedback {
+            Some((existing, probs)) if probs.is_empty() && !existing.is_empty() => existing.clone(),
+            _ => {
+                io.stage(Stage::Working { round });
+                let d = draft(provider, agent, brief, feedback.as_ref(), tools, io, custom_prompt).await?;
+                io.checkpoint(round, Some(&d), &[]);
+                d
+            }
+        };
         let mut problems = verify::check(&draft);
         io.stage(Stage::Reviewing { round });
         let verdict = review(provider, agent, brief, &draft, io).await?;
@@ -58,8 +88,9 @@ pub async fn produce(provider: &dyn Provider, agent: Agent, brief: &str, tools: 
         if pass || round == MAX_FIXES {
             return Ok(Outcome { draft, problems_left: if pass { Vec::new() } else { problems }, fixes: round });
         }
-        feedback = Some((draft, problems));
         round += 1;
+        io.checkpoint(round, Some(&draft), &problems);
+        feedback = Some((draft, problems));
     }
 }
 
@@ -84,9 +115,10 @@ async fn draft(
     feedback: Option<&(String, Vec<String>)>,
     tools: &[ToolSpec],
     io: &dyn JobIo,
+    custom_prompt: Option<&str>,
 ) -> Result<String, JobError> {
     let mut req = ChatRequest {
-        system_stable: agent.system_prompt(),
+        system_stable: custom_prompt.map(str::to_string).unwrap_or_else(|| agent.system_prompt()),
         system_memory: String::new(),
         messages: vec![Msg::new(Role::User, work_request(brief, feedback))],
         max_tokens: DRAFT_TOKENS,
@@ -125,29 +157,6 @@ async fn draft(
     }
 }
 
-/// Tool results the model has already seen this many rounds ago get shortened.
-const KEEP_FULL_ROUNDS: usize = 2;
-/// What is left of an older result.
-pub const OLD_RESULT_CHARS: usize = 1_200;
-
-/// Keep the prompt small as tools pile up (plan CLIs resend the whole job
-/// every round): results older than the last KEEP_FULL_ROUNDS rounds keep
-/// only their start, with a note that they can be read again.
-pub fn compact_old_results(messages: &mut [Msg]) {
-    let with_results: Vec<usize> = messages.iter().enumerate().filter(|(_, m)| !m.results.is_empty()).map(|(i, _)| i).collect();
-    let old = with_results.len().saturating_sub(KEEP_FULL_ROUNDS);
-    for &i in &with_results[..old] {
-        for r in &mut messages[i].results {
-            // Test command output is evidence for the report: keep more of it.
-            let keep = if r.text.starts_with("Ran `") { OLD_RESULT_CHARS * 4 } else { OLD_RESULT_CHARS };
-            if r.text.chars().count() > keep + 100 {
-                let start: String = r.text.chars().take(keep).collect();
-                r.text = format!("{start}\n… (shortened to keep the job small: call the tool again if you need the rest; your notes so far still stand)");
-            }
-        }
-    }
-}
-
 async fn review(provider: &dyn Provider, agent: Agent, brief: &str, draft: &str, io: &dyn JobIo) -> Result<devil::Verdict, JobError> {
     let req = ChatRequest {
         system_stable: devil::SYSTEM.to_string(),
@@ -160,23 +169,46 @@ async fn review(provider: &dyn Provider, agent: Agent, brief: &str, draft: &str,
     Ok(devil::Verdict::parse(&reply.text))
 }
 
-/// One request; gives up as soon as the job is cancelled.
+/// One request with automatic retry on transient errors; gives up as soon as cancelled.
 async fn ask(provider: &dyn Provider, req: &ChatRequest, io: &dyn JobIo) -> Result<ChatReply, JobError> {
-    if io.cancelled() {
-        return Err(JobError::Cancelled);
-    }
-    let watch = async {
-        while !io.cancelled() {
-            tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut tries = 0usize;
+    loop {
+        if io.cancelled() {
+            return Err(JobError::Cancelled);
         }
-    };
-    let reply = tokio::select! {
-        r = provider.chat(req.clone(), &|_| {}) => r,
-        _ = watch => return Err(JobError::Cancelled),
-    };
-    let reply = reply.map_err(|e| JobError::Brain(classify(&e)))?;
-    io.usage(&reply.usage);
-    Ok(reply)
+        let watch = async {
+            while !io.cancelled() {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        };
+        let reply = tokio::select! {
+            r = provider.chat(req.clone(), &|_| {}) => r,
+            _ = watch => return Err(JobError::Cancelled),
+        };
+        match reply {
+            Ok(r) => {
+                io.usage(&r.usage);
+                return Ok(r);
+            }
+            Err(e) => {
+                let err = classify(&e);
+                if let Some(pause) = crate::brain::wait::retry_pause_transient(&err, tries) {
+                    eprintln!("team job transient error: {err:?}; retrying in {pause:?}");
+                    tries += 1;
+                    let cancel_wait = async {
+                        while !io.cancelled() {
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                        }
+                    };
+                    tokio::select! {
+                        _ = tokio::time::sleep(pause) => continue,
+                        _ = cancel_wait => return Err(JobError::Cancelled),
+                    }
+                }
+                return Err(JobError::Brain(err));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ mod describe;
 pub(crate) mod files;
 mod doc_text;
 mod input;
-mod screen;
+pub(crate) mod screen;
 mod uia;
 mod focus;
 mod notes;

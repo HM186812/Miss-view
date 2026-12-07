@@ -15,8 +15,8 @@ export interface AttachedDoc {
   name: string;
 }
 
-export const MAX_PICS = 4;
-export const MAX_DOCS = 5;
+export const MAX_PICS = 12;
+export const MAX_DOCS = 20;
 
 /** Why a file can't be attached, in plain Lao. */
 export function attachError(info: AttachInfo): string {

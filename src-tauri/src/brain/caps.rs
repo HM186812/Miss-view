@@ -41,6 +41,10 @@ async fn caps(app: &AppHandle, state: &BrainState) -> Caps {
     from_ollama(&resp.json().await.unwrap_or_default())
 }
 
+pub(super) async fn can_see(app: &AppHandle, state: &BrainState) -> Option<bool> {
+    caps(app, state).await.vision
+}
+
 #[tauri::command]
 pub async fn model_can_see(app: AppHandle, state: State<'_, BrainState>) -> Result<Option<bool>, String> {
     Ok(caps(&app, &state).await.vision)

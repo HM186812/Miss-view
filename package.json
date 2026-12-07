@@ -1,8 +1,11 @@
 {
   "name": "Miss_Viwe",
   "private": true,
-  "version": "0.2.11",
+  "version": "0.2.12",
   "type": "module",
+  "browserslist": [
+    "last 2 Edge versions"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

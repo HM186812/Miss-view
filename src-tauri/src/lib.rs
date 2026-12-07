@@ -21,6 +21,9 @@ use tauri::{
 /// The tray's quiet-mode checkbox, kept so the settings window can sync it.
 pub struct QuietItem(pub CheckMenuItem<Wry>);
 
+/// The tray's now-playing tag checkbox, kept in sync with settings and the player's × button.
+pub struct PlayerItem(pub CheckMenuItem<Wry>);
+
 /// The tray's High-mode checkbox, kept in sync when the mode changes elsewhere.
 pub struct HighModeItem(pub CheckMenuItem<Wry>);
 
@@ -167,6 +170,7 @@ pub fn run() {
             settings::character_save,
             settings::general_get,
             settings::set_quiet,
+            settings::set_show_player,
             settings::finish_onboarding,
             settings::autostart_get,
             settings::autostart_set,
@@ -182,6 +186,15 @@ pub fn run() {
             brain::accounts::plan_login,
             brain::accounts::plan_login_cancel,
             brain::accounts::plan_logout,
+            brain::checkpoint::checkpoint_list,
+            brain::checkpoint::checkpoint_dismiss,
+            brain::patterns::skill_suggestions_list,
+            brain::patterns::skill_suggestion_dismiss,
+            brain::commands::chat_resume,
+            brain::agents::run::agent_job_resume,
+            brain::agents::custom::custom_agents_list,
+            brain::agents::custom::custom_agent_save,
+            brain::agents::custom::custom_agent_delete,
             docs::doc_get,
             docs::doc_recent,
             docs::doc_works,
@@ -224,6 +237,7 @@ pub fn run() {
             let open_settings = MenuItem::with_id(app, "settings", "ເປີດການຕັ້ງຄ່າ…", true, None::<&str>)?;
             let toggle = MenuItem::with_id(app, "toggle", "ເຊື່ອງ / ສະແດງ Miss Viwe", true, None::<&str>)?;
             let quiet = CheckMenuItem::with_id(app, "quiet", "ໂໝດງຽບ", true, general.quiet, None::<&str>)?;
+            let show_player = CheckMenuItem::with_id(app, "show_player", "ສະແດງແທັກຟັງເພງ", true, general.show_player, None::<&str>)?;
             let high = brain::mode::tier(app.handle()) == brain::mode::Tier::High;
             let high_mode = CheckMenuItem::with_id(app, "high_mode", "ໂມດລະດັບສູງ 🔴", true, high, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
@@ -243,8 +257,9 @@ pub fn run() {
             )?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "ອອກ", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &high_mode, &sep1, &chat, &doc, &stop, &poses, &sep2, &quit])?;
+            let menu = Menu::with_items(app, &[&open_settings, &toggle, &quiet, &show_player, &high_mode, &sep1, &chat, &doc, &stop, &poses, &sep2, &quit])?;
             app.manage(QuietItem(quiet));
+            app.manage(PlayerItem(show_player));
             app.manage(HighModeItem(high_mode));
             brain::mode::sync_tray(app.handle()); // greyed out when the brain is a monthly plan
 
@@ -261,6 +276,12 @@ pub fn run() {
                         let on = !settings::general(app).quiet;
                         if let Err(e) = settings::set_quiet(app.clone(), on) {
                             eprintln!("quiet mode: {e}");
+                        }
+                    }
+                    "show_player" => {
+                        let on = !settings::general(app).show_player;
+                        if let Err(e) = settings::set_show_player(app.clone(), on) {
+                            eprintln!("show player: {e}");
                         }
                     }
                     "high_mode" => brain::mode::tray_toggle(app),

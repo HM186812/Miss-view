@@ -274,6 +274,7 @@ function App() {
           voiceNotice={voiceNotice}
           phase={v.phase}
           steps={activity.steps}
+          controlling={activity.controlling}
           onSendStart={() => {
             activity.clearSteps();
             setThinking(true);

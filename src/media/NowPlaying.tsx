@@ -97,7 +97,13 @@ export function NowPlaying({ info, receivedAt, onClose, seated }: Props) {
             {info.artist || info.app}
           </div>
         </div>
-        <button type="button" className="np-close" onClick={onClose} aria-label="ເຊື່ອງ">
+        <button
+          type="button"
+          className="np-close"
+          onClick={onClose}
+          aria-label="ປິດແທັກຟັງເພງຈົນກວ່າຈະເປີດໃໝ່"
+          title="ປິດແທັກຟັງເພງ (ເປີດຄືນໄດ້ໃນ Tray ຫຼື ຕັ້ງຄ່າ → ທົ່ວໄປ)"
+        >
           <Glyph name="close" size={16} />
         </button>
       </div>

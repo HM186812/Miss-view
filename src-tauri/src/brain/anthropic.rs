@@ -281,7 +281,8 @@ impl Provider for Anthropic {
         if self.api_key.is_empty() {
             return Err(BrainError::MissingKey.into());
         }
-        let limit = super::wait::limit_for(&self.base_url);
+        let first_limit = super::wait::first_limit_for(&self.base_url);
+        let chunk_limit = super::wait::chunk_limit_for(&self.base_url);
         let body = request_body(&self.model, &req);
         let mut tries = 0;
         let resp = loop {
@@ -293,7 +294,23 @@ impl Provider for Anthropic {
                 .header("anthropic-beta", FALLBACK_BETA)
                 .json(&body)
                 .send();
-            let resp = super::wait::within(limit, send).await?.map_err(|e| from_transport(&e, &self.base_url))?;
+            let sent = match super::wait::within(first_limit, send).await {
+                Ok(Ok(r)) => Ok(r),
+                Ok(Err(e)) => Err(from_transport(&e, &self.base_url)),
+                Err(e) => Err(e),
+            };
+            let resp = match sent {
+                Ok(r) => r,
+                Err(err) => {
+                    if let Some(pause) = super::wait::retry_pause_transient(&err, tries) {
+                        eprintln!("AI transport: {err}; sending again in {pause:?}");
+                        tries += 1;
+                        tokio::time::sleep(pause).await;
+                        continue;
+                    }
+                    return Err(err.into());
+                }
+            };
             let status = resp.status();
             if status.is_success() {
                 break resp;
@@ -316,7 +333,7 @@ impl Provider for Anthropic {
         let mut stream = resp.bytes_stream();
         let mut full = String::new();
         let mut turn = Turn::default();
-        'outer: while let Some(bytes) = super::wait::within(limit, stream.next()).await? {
+        'outer: while let Some(bytes) = super::wait::within(chunk_limit, stream.next()).await? {
             let bytes = bytes.map_err(|e| from_transport(&e, &self.base_url))?;
             for ev in parser.push(&bytes) {
                 if let Some(t) = turn.apply(&ev.data, &self.model)? {

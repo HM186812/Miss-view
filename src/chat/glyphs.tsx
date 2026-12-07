@@ -53,6 +53,14 @@ const GLYPHS = {
   caret: <path d="M8 10l4 4 4-4" />,
   list: <path d="M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
   trash: <path d="M5 7h14M10 7V5h4v2M7 7l.8 12h8.4L17 7" />,
+  eye: (
+    <>
+      <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z" />
+      <circle cx="12" cy="12" r="2.7" />
+    </>
+  ),
+  collapse: <path d="M5 14h14M9 9l3 3 3-3" />,
+  expand: <path d="M5 10h14M9 15l3-3 3 3" />,
 };
 
 export function Glyph({ name, size = 16 }: { name: keyof typeof GLYPHS; size?: number }) {

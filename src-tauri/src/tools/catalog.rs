@@ -177,11 +177,12 @@ pub const TOOLS: &[Tool] = &[
                       creative = story plots, screenplays, novels, songs; research = looking things up (news, web pages, the knowledge base); \
                       test = testing a software project in a folder on this computer (reads its code, runs its tests, checks its running web app or API) \
                       and reporting the problems. A critic checks the work, then the user is asked before it is saved. Use only when the user asks for such work; \
-                      tell them it has started. The brief must hold everything needed: your team doesn't see this chat or your memories.",
+                      if the goal, scope or approach is still open-ended, clarify it with the user once before dispatching. \
+                      Tell them it has started. The brief must hold everything needed: your team doesn't see this chat or your memories.",
         schema: || {
             obj(
                 json!({
-                    "agent": { "type": "string", "enum": ["dev", "design", "creative", "research", "test"] },
+                    "agent": { "type": "string", "description": "Built-in specialist (dev, design, creative, research, test) or any custom specialist id listed in <custom_team>" },
                     "title": { "type": "string", "description": "A few words naming the work, in the user's language" },
                     "brief": { "type": "string", "description": "What to make, for whom, length, style, language (Lao unless asked otherwise), facts to use; for test: what to test and how the app is started or where it runs (e.g. http://localhost:5173)" },
                     "section": section_schema(),
@@ -348,6 +349,25 @@ pub const TOOLS: &[Tool] = &[
                     "replace": { "type": "boolean", "description": "Replace a skill with the same name; default false" }
                 }),
                 &["name", "description", "instructions"],
+            )
+        },
+    },
+    Tool {
+        name: "create_agent",
+        level: Level::Ask,
+        label: "ສ້າງທີມເອເຈັ້ນໃໝ່",
+        description: "Create or update a custom specialist sub-agent in Miss Viwe's team for a recurring type of work \
+                      (e.g. marketing, finance, translator, mechanic). Custom agents run in the background with read-only tools only.",
+        schema: || {
+            obj(
+                json!({
+                    "id": { "type": "string", "description": "Short ASCII slug id (e.g. 'marketing', 'translator'), not dev/design/creative/research/test" },
+                    "label": { "type": "string", "description": "Display label in Lao or English, e.g. 'ທີມການຕະຫຼາດ'" },
+                    "role": { "type": "string", "description": "Short role description, e.g. 'digital marketing and Lao copywriting specialist'" },
+                    "craft": { "type": "string", "description": "Detailed instructions, style and quality standards for this specialist" },
+                    "default_section": section_schema()
+                }),
+                &["id", "label", "role", "craft"],
             )
         },
     },

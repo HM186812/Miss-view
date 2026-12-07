@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { currentMonitor, getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
 import { useNowPlaying } from "./media";
 import { NowPlaying } from "./NowPlaying";
+import { appSettings, type Appearance } from "../settings/api";
 import "../App.css";
 import "./player-window.css";
 
@@ -23,17 +24,23 @@ function savedPos(): { x: number; y: number } | null {
  */
 export function PlayerApp() {
   const { info, receivedAt } = useNowPlaying();
-  const [hidden, setHidden] = useState<string | null>(null);
+  /** Persistent preference: once turned off via × (or Settings/Tray), stays off until turned back on. */
+  const [showPlayer, setShowPlayer] = useState(true);
   const [seated, setSeated] = useState(false);
   const placed = useRef(false);
-  const key = info ? `${info.title}\u001f${info.artist}` : null;
-  const visible = !!info && key !== hidden;
+  const visible = showPlayer && !!info;
 
   useEffect(() => {
     document.documentElement.classList.add("player-window");
-    const off = listen<boolean>("viwe-seated", (e) => setSeated(e.payload));
+    appSettings
+      .appearance()
+      .then((a) => setShowPlayer(a.show_player))
+      .catch(() => {});
+    const offSeated = listen<boolean>("viwe-seated", (e) => setSeated(e.payload));
+    const offLook = listen<Appearance>("appearance-changed", (e) => setShowPlayer(e.payload.show_player));
     return () => {
-      off.then((f) => f());
+      offSeated.then((f) => f());
+      offLook.then((f) => f());
     };
   }, []);
 
@@ -87,10 +94,18 @@ export function PlayerApp() {
     getCurrentWindow().startDragging();
   }
 
-  if (!info) return null;
+  if (!visible || !info) return null;
   return (
     <main className="player-stage" onPointerDown={onPointerDown}>
-      <NowPlaying info={info} receivedAt={receivedAt} onClose={() => setHidden(key)} seated={seated} />
+      <NowPlaying
+        info={info}
+        receivedAt={receivedAt}
+        onClose={() => {
+          setShowPlayer(false);
+          appSettings.setShowPlayer(false).catch(() => {});
+        }}
+        seated={seated}
+      />
     </main>
   );
 }

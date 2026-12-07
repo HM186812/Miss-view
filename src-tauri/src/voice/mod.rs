@@ -136,7 +136,12 @@ impl VoiceState {
             asr: Mutex::new(None),
             listening: AtomicBool::new(false),
             downloading: Mutex::new(HashSet::new()),
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .tcp_keepalive(std::time::Duration::from_secs(30))
+                .pool_idle_timeout(std::time::Duration::from_secs(60))
+                .build()
+                .unwrap_or_default(),
             quiet: AtomicBool::new(crate::settings::general(app).quiet),
         }
     }
