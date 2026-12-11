@@ -36,18 +36,18 @@ enum Grant {
 /// One job's side of the tool calls.
 pub struct JobCtx {
     /// Shown on the cards, e.g. "ທີມທົດສອບ".
-    pub who: &'static str,
+    pub who: String,
     /// The tools this agent may call.
     pub tools: Vec<&'static str>,
     pub cancel: Arc<AtomicBool>,
-    /// agent-test: the project folder (canonical).
+    /// Optional project folder (canonical) for project_* / run_check tools.
     pub project: Option<PathBuf>,
     grant: Mutex<Grant>,
 }
 
 impl JobCtx {
-    pub fn new(who: &'static str, tools: Vec<&'static str>, cancel: Arc<AtomicBool>, project: Option<PathBuf>) -> Self {
-        Self { who, tools, cancel, project, grant: Mutex::new(Grant::Unasked) }
+    pub fn new(who: impl Into<String>, tools: Vec<&'static str>, cancel: Arc<AtomicBool>, project: Option<PathBuf>) -> Self {
+        Self { who: who.into(), tools, cancel, project, grant: Mutex::new(Grant::Unasked) }
     }
 }
 
@@ -62,7 +62,7 @@ impl ToolState {
 /// Run one of the job's tools.
 pub async fn run(app: &AppHandle, job: &JobCtx, call: &ToolCall) -> ToolResult {
     let t = app.state::<ToolState>();
-    let who = job.who;
+    let who = job.who.as_str();
     let fail = |text: String| ToolResult { call_id: call.id.clone(), text, image: None, is_error: true };
     if !job.tools.contains(&call.name.as_str()) {
         return fail(format!("{} is not one of your tools. You can use: {}.", call.name, job.tools.join(", ")));
@@ -152,7 +152,7 @@ async fn read_grant(app: &AppHandle, job: &JobCtx, tool: &catalog::Tool, folder:
         Grant::Unasked => {}
     }
     let summary = format!("ຂໍອ່ານໄຟລ໌ໃນ {folder} ຈົນວຽກນີ້ຈົບ (ອ່ານຢ່າງດຽວ; ໄຟລ໌ລັບເຊັ່ນ .env ແລະ key ຍັງຖືກປະຕິເສດ)");
-    let r = permit(app, job.who, tool, &json!({ "path": folder }), summary, None, &job.cancel).await;
+    let r = permit(app, &job.who, tool, &json!({ "path": folder }), summary, None, &job.cancel).await;
     match &r {
         Ok(_) => *job.grant.lock().unwrap() = Grant::Yes,
         Err(Refusal::Denied | Refusal::Off) => *job.grant.lock().unwrap() = Grant::No,

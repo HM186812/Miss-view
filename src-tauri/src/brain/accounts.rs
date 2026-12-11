@@ -5,6 +5,7 @@
 //! hold part of a key): only the fields below.
 
 use super::agent_cli::{self, Kind};
+use super::cli_accounts::{self, CliAccount};
 use serde::Serialize;
 use serde_json::Value;
 use std::process::Stdio;
@@ -120,9 +121,7 @@ pub fn parse_agy_accounts(json_text: &str) -> AccountStatus {
 
 /// The first web address in a line (the sign-in page, if the browser didn't open).
 pub fn find_url(line: &str) -> Option<String> {
-    let start = line.find("https://")?;
-    let url: String = line[start..].chars().take_while(|c| !c.is_whitespace() && !"\"'<>)]".contains(*c)).collect();
-    (url.len() > "https://".len()).then_some(url)
+    cli_accounts::find_clean_url(line)
 }
 
 fn command(k: Kind, args: &[&str]) -> Result<tokio::process::Command, String> {
@@ -151,7 +150,6 @@ pub fn force_select_account(url: &str) -> String {
         return url.to_string();
     }
     if url.contains("prompt=") {
-        // Replace existing prompt=... value (e.g. prompt=consent) with select_account.
         let mut out = String::with_capacity(url.len() + 16);
         let mut rest = url;
         while let Some(i) = rest.find("prompt=") {
@@ -193,24 +191,12 @@ fn pct_encode(s: &str) -> String {
         .collect()
 }
 
-/// Best-effort revoke of a Google OAuth token on logout/switch.
-async fn revoke_google_token(token: &str) {
-    let client = match reqwest::Client::builder().timeout(Duration::from_secs(8)).build() {
-        Ok(c) => c,
-        Err(_) => return,
-    };
-    let encoded = pct_encode(token);
-    let _ = client
-        .post("https://oauth2.googleapis.com/revoke")
-        .header("content-type", "application/x-www-form-urlencoded")
-        .body(format!("token={encoded}"))
-        .send()
-        .await;
-}
-
 /// Parse the authenticated Google email from `agy.exe`'s log output
 /// (`OAuth: authenticated successfully as user@gmail.com` or `applyAuthResult: email=user@gmail.com, ...`).
 pub fn extract_agy_log_email(text: &str) -> Option<String> {
+    if let Some(e) = cli_accounts::parse_agy_login_status(text) {
+        return Some(e);
+    }
     for line in text.lines().rev() {
         if let Some(i) = line.find("authenticated successfully as ") {
             let rest = line[i + "authenticated successfully as ".len()..].trim();
@@ -231,8 +217,7 @@ pub fn extract_agy_log_email(text: &str) -> Option<String> {
 }
 
 /// Query Google's userinfo endpoint using the live `access_token` inside `agy.exe`'s
-/// Windows Credential Manager entry so we always get the authoritative email of the
-/// token that actually signed in (never guessing from stale `~/.gemini` files).
+/// Windows Credential Manager entry (fallback when `agy login --status` isn't available).
 async fn fetch_google_email_from_keyring() -> Option<String> {
     let secret = super::agy_home::read_agy_keyring()?;
     let token = super::agy_home::extract_access_token(&secret)?;
@@ -250,6 +235,21 @@ async fn fetch_google_email_from_keyring() -> Option<String> {
     first_str(&v, &["/email"])
 }
 
+/// Resolve the authoritative currently authenticated Google email:
+/// 1) `agy login --status`, 2) Google userinfo, 3) `~/.gemini/google_accounts.json` / index.
+async fn verify_agy_live_email() -> Option<String> {
+    if !super::agy_home::has_live_keyring() {
+        return None;
+    }
+    if let Some(cli_email) = cli_accounts::query_agy_cli_email().await {
+        return Some(cli_email);
+    }
+    if let Some(userinfo_email) = fetch_google_email_from_keyring().await {
+        return Some(userinfo_email);
+    }
+    super::agy_home::current_active_email()
+}
+
 async fn status(k: Kind) -> AccountStatus {
     if agent_cli::program(k).is_none() {
         return AccountStatus { method: "none".into(), ..Default::default() };
@@ -258,12 +258,9 @@ async fn status(k: Kind) -> AccountStatus {
         if !super::agy_home::has_live_keyring() {
             return AccountStatus { installed: true, method: "none".into(), ..Default::default() };
         }
-        let mut email = super::agy_home::current_active_email();
-        if email.is_none() {
-            if let Some(live_email) = fetch_google_email_from_keyring().await {
-                let _ = super::agy_home::save_logged_in_account(Some(&live_email));
-                email = Some(live_email);
-            }
+        let email = verify_agy_live_email().await;
+        if let Some(ref e) = email {
+            super::agy_home::reconcile_live_email(Some(e));
         }
         return AccountStatus {
             installed: true,
@@ -276,9 +273,20 @@ async fn status(k: Kind) -> AccountStatus {
     match quick(k, status_args(k)).await {
         Ok((ok, out, err)) => match k {
             Kind::Antigravity => AccountStatus { installed: true, method: "none".into(), ..Default::default() },
-            Kind::ClaudeCli => parse_claude(&out, ok),
-            // Codex may print it on either stream.
-            Kind::CodexCli => parse_codex(&format!("{out}\n{err}")),
+            Kind::ClaudeCli => {
+                let s = parse_claude(&out, ok);
+                cli_accounts::sync_claude_live(&s);
+                s
+            }
+            Kind::CodexCli => {
+                let mut s = parse_codex(&format!("{out}\n{err}"));
+                if s.logged_in {
+                    let (em, pl) = cli_accounts::sync_codex_live(true);
+                    s.email = em;
+                    s.plan = pl;
+                }
+                s
+            }
         },
         Err(e) => {
             eprintln!("{} status: {e}", k.name());
@@ -292,84 +300,11 @@ pub async fn plan_account(provider: String) -> Result<AccountStatus, String> {
     Ok(status(kind(&provider)?).await)
 }
 
-/// Start the CLI's own sign-in (it opens the browser) and wait for it to
-/// finish. Emits `plan-login-url` with the sign-in page, in case the browser
-/// didn't open.
-#[tauri::command]
-pub async fn plan_login(app: AppHandle, state: State<'_, LoginState>, provider: String) -> Result<AccountStatus, String> {
-    let k = kind(&provider)?;
-    if k == Kind::Antigravity {
-        return login_antigravity(app, state, None).await;
-    }
-    let mut child = command(k, login_args(k))?.spawn().map_err(|e| e.to_string())?;
-    let (tx, mut rx) = tokio::sync::oneshot::channel();
-    if let Ok(mut c) = state.cancel.lock() {
-        *c = Some(tx);
-    }
-    // The page address may come on either stream.
-    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
-        child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)]
-    .into_iter()
-    .flatten()
-    {
-        let app = app.clone();
-        tokio::spawn(async move {
-            let mut lines = BufReader::new(stream).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if let Some(url) = find_url(&line) {
-                    let _ = app.emit("plan-login-url", force_select_account(&url));
-                }
-            }
-        });
-    }
-    let outcome = tokio::select! {
-        r = tokio::time::timeout(Duration::from_secs(LOGIN_SECS), child.wait()) => match r {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(e)) => Err(e.to_string()),
-            Err(_) => Err("ໝົດເວລາ: ບໍ່ໄດ້ login ພາຍໃນ 10 ນາທີ".to_string()),
-        },
-        _ = &mut rx => Err("ຍົກເລີກແລ້ວ".to_string()),
-    };
-    let _ = child.kill().await;
-    if let Ok(mut c) = state.cancel.lock() {
-        c.take();
-    }
-    outcome?;
-    Ok(status(k).await)
-}
-
-/// Sign in to Antigravity by clearing `agy.exe`'s Windows Credential Manager
-/// entry (`gemini:antigravity`), launching `agy --log-file <tmp> -p hi` so
-/// `agy.exe` starts its interactive OAuth flow, auto-opening the browser with
-/// `prompt=select_account` (and optional `login_hint`), supporting both
-/// automatic callback and pasted auth code, and saving the new keyring token.
-async fn login_antigravity(
-    app: AppHandle,
-    state: State<'_, LoginState>,
-    login_hint: Option<String>,
-) -> Result<AccountStatus, String> {
-    // Preserve the currently active account before deleting `gemini:antigravity`
-    // so the user can switch back to it later (or recover if they cancel).
-    let previous = super::agy_home::snapshot_active_profile();
-    super::agy_home::delete_agy_keyring()?;
-    let home = super::agy_home::clear_auth(false).map_err(|e| e.to_string())?;
-
-    let log_file = std::env::temp_dir().join(format!(
-        "viwe-agy-login-{}-{}.log",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0)
-    ));
-    let log_str = log_file.to_string_lossy().into_owned();
-
-    let mut cmd = command(Kind::Antigravity, &["--log-file", &log_str, "-p", "hi"])?;
-    cmd.stdin(Stdio::piped());
-    cmd.envs(super::agy_home::env(&home));
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-
-    let (tx, mut rx) = tokio::sync::oneshot::channel();
+fn spawn_code_writer(
+    state: &State<'_, LoginState>,
+    stdin_opt: Option<tokio::process::ChildStdin>,
+) -> tokio::sync::oneshot::Receiver<()> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
     if let Ok(mut c) = state.cancel.lock() {
         *c = Some(tx);
     }
@@ -377,7 +312,7 @@ async fn login_antigravity(
     if let Ok(mut c) = state.code_tx.lock() {
         *c = Some(code_tx);
     }
-    if let Some(mut stdin) = child.stdin.take() {
+    if let Some(mut stdin) = stdin_opt {
         tokio::spawn(async move {
             while let Some(code) = code_rx.recv().await {
                 let line = format!("{}\n", code.trim());
@@ -388,10 +323,29 @@ async fn login_antigravity(
             }
         });
     }
+    rx
+}
 
+fn clear_login_handles(state: &State<'_, LoginState>) {
+    if let Ok(mut c) = state.cancel.lock() {
+        c.take();
+    }
+    if let Ok(mut c) = state.code_tx.lock() {
+        c.take();
+    }
+}
+
+fn watch_cli_urls(
+    app: &AppHandle,
+    stdout: Option<tokio::process::ChildStdout>,
+    stderr: Option<tokio::process::ChildStderr>,
+    login_hint: Option<String>,
+) {
     let browser_opened = Arc::new(AtomicBool::new(false));
-    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
-        child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>)]
+    for stream in [
+        stdout.map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+        stderr.map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+    ]
     .into_iter()
     .flatten()
     {
@@ -411,95 +365,99 @@ async fn login_antigravity(
             }
         });
     }
+}
 
-    // Watch until `gemini:antigravity` appears in Windows Credential Manager,
-    // then give agy a brief moment to flush the authenticated email into the log.
-    let log_for_wait = log_file.clone();
-    let app_for_log = app.clone();
-    let hint_for_log = login_hint.clone();
-    let opened_for_log = browser_opened.clone();
-    let wait_signed_in = async {
-        loop {
-            if let Ok(text) = std::fs::read_to_string(&log_for_wait) {
-                if !opened_for_log.load(Ordering::SeqCst) {
-                    for line in text.lines() {
-                        if line.contains("accounts.google.com") {
-                            if let Some(url) = find_url(line) {
-                                let forced = force_select_account_with_hint(&url, hint_for_log.as_deref());
-                                let _ = app_for_log.emit("plan-login-url", &forced);
-                                if !opened_for_log.swap(true, Ordering::SeqCst) {
-                                    let _ = app_for_log.opener().open_url(&forced, None::<&str>);
-                                }
-                                break;
-                            }
-                        }
-                    }
-                }
-                if super::agy_home::has_live_keyring() {
-                    if let Some(email) = extract_agy_log_email(&text) {
-                        return Ok(Some(email));
-                    }
-                    // Give agy up to 1.5s to flush applyAuthResult/OAuth log line.
-                    for _ in 0..6 {
-                        tokio::time::sleep(Duration::from_millis(250)).await;
-                        if let Ok(t2) = std::fs::read_to_string(&log_for_wait) {
-                            if let Some(email) = extract_agy_log_email(&t2) {
-                                return Ok(Some(email));
-                            }
-                        }
-                    }
-                    return Ok(None);
-                }
-            } else if super::agy_home::has_live_keyring() {
-                return Ok(None);
+/// Start the CLI's sign-in and wait for it to finish.
+#[tauri::command]
+pub async fn plan_login(app: AppHandle, state: State<'_, LoginState>, provider: String) -> Result<AccountStatus, String> {
+    let k = kind(&provider)?;
+    if k == Kind::Antigravity {
+        return login_antigravity(app, state, None).await;
+    }
+    login_cli_other(app, state, k, None).await
+}
+
+async fn login_cli_other(
+    app: AppHandle,
+    state: State<'_, LoginState>,
+    k: Kind,
+    email_hint: Option<String>,
+) -> Result<AccountStatus, String> {
+    let mut owned_args: Vec<String> = login_args(k).iter().map(|s| (*s).to_string()).collect();
+    if k == Kind::ClaudeCli {
+        owned_args.push("--claudeai".into());
+        if let Some(ref hint) = email_hint {
+            if !hint.trim().is_empty() {
+                owned_args.push("--email".into());
+                owned_args.push(hint.trim().to_string());
             }
-            tokio::time::sleep(Duration::from_millis(400)).await;
         }
-    };
+    }
+    let arg_refs: Vec<&str> = owned_args.iter().map(String::as_str).collect();
+    let mut cmd = command(k, &arg_refs)?;
+    cmd.stdin(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut rx = spawn_code_writer(&state, child.stdin.take());
+    watch_cli_urls(&app, child.stdout.take(), child.stderr.take(), email_hint);
 
-    let outcome: Result<Option<String>, String> = tokio::select! {
-        r = tokio::time::timeout(Duration::from_secs(LOGIN_SECS), wait_signed_in) => match r {
-            Ok(res) => res,
-            Err(_) => Err("ໝົດເວລາ: ບໍ່ໄດ້ login ພາຍໃນ 10 ນາທີ".to_string()),
-        },
+    let outcome = tokio::select! {
         r = tokio::time::timeout(Duration::from_secs(LOGIN_SECS), child.wait()) => match r {
-            Ok(Ok(_)) => {
-                if super::agy_home::has_live_keyring() {
-                    let email = std::fs::read_to_string(&log_file).ok().and_then(|t| extract_agy_log_email(&t));
-                    Ok(email)
-                } else {
-                    Err("ໝົດເວລາ ຫຼື ຍັງບໍ່ໄດ້ login (ກົດລອງໃໝ່ອີກເທື່ອ)".to_string())
-                }
-            }
+            Ok(Ok(st)) if st.success() => Ok(()),
+            Ok(Ok(_)) => Err("ການ login ບໍ່ສຳເລັດ — ລອງໃໝ່ອີກເທື່ອ".to_string()),
             Ok(Err(e)) => Err(e.to_string()),
             Err(_) => Err("ໝົດເວລາ: ບໍ່ໄດ້ login ພາຍໃນ 10 ນາທີ".to_string()),
         },
         _ = &mut rx => Err("ຍົກເລີກແລ້ວ".to_string()),
     };
     let _ = child.kill().await;
-    if let Ok(mut c) = state.cancel.lock() {
-        c.take();
-    }
-    if let Ok(mut c) = state.code_tx.lock() {
-        c.take();
-    }
-    let _ = std::fs::remove_file(&log_file);
+    clear_login_handles(&state);
+    outcome?;
+    Ok(status(k).await)
+}
 
-    let signed_email = match outcome {
-        Ok(email) => email,
-        Err(err) => {
-            if let Some(prev) = previous {
-                let _ = super::agy_home::activate_saved_account(&prev);
-            }
-            return Err(err);
-        }
+/// Sign in to Antigravity using `agy login --no-browser` so Viwe controls the
+/// browser OAuth URL (`prompt=select_account` + optional `login_hint`), avoids
+/// double browser tabs, supports pasted auth codes, and verifies identity with
+/// `agy login --status`.
+async fn login_antigravity(
+    app: AppHandle,
+    state: State<'_, LoginState>,
+    login_hint: Option<String>,
+) -> Result<AccountStatus, String> {
+    let previous = verify_agy_live_email().await;
+    if let Some(ref prev) = previous {
+        let _ = super::agy_home::snapshot_verified_profile(prev);
+    }
+    super::agy_home::delete_agy_keyring()?;
+    let _ = super::agy_home::clear_auth(false);
+
+    let mut cmd = command(Kind::Antigravity, &["login", "--no-browser"])?;
+    cmd.stdin(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let mut rx = spawn_code_writer(&state, child.stdin.take());
+    watch_cli_urls(&app, child.stdout.take(), child.stderr.take(), login_hint.clone());
+
+    let outcome = tokio::select! {
+        r = tokio::time::timeout(Duration::from_secs(LOGIN_SECS), child.wait()) => match r {
+            Ok(Ok(_)) if super::agy_home::has_live_keyring() => Ok(()),
+            Ok(Ok(_)) => Err("ຍັງບໍ່ໄດ້ login (ກົດລອງໃໝ່ອີກເທື່ອ)".to_string()),
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => Err("ໝົດເວລາ: ບໍ່ໄດ້ login ພາຍໃນ 10 ນາທີ".to_string()),
+        },
+        _ = &mut rx => Err("ຍົກເລີກແລ້ວ".to_string()),
     };
+    let _ = child.kill().await;
+    clear_login_handles(&state);
 
-    let live_email = fetch_google_email_from_keyring().await;
-    let resolved = live_email
-        .as_deref()
-        .or(signed_email.as_deref())
-        .or(login_hint.as_deref());
+    if let Err(err) = outcome {
+        if let Some(ref prev) = previous {
+            let _ = super::agy_home::activate_saved_account(prev, None);
+        }
+        return Err(err);
+    }
+
+    let live_email = verify_agy_live_email().await;
+    let resolved = live_email.as_deref().or(login_hint.as_deref());
     let _ = super::agy_home::save_logged_in_account(resolved);
     Ok(status(Kind::Antigravity).await)
 }
@@ -516,7 +474,8 @@ pub fn plan_login_code(state: State<'_, LoginState>, code: String) -> Result<(),
 
 #[tauri::command]
 pub async fn google_accounts() -> Result<Vec<super::agy_home::GoogleAccount>, String> {
-    Ok(super::agy_home::list_google_accounts())
+    let live = verify_agy_live_email().await;
+    Ok(super::agy_home::list_google_accounts_with_live(live.as_deref()))
 }
 
 #[tauri::command]
@@ -525,8 +484,15 @@ pub async fn google_account_switch(
     state: State<'_, LoginState>,
     email: String,
 ) -> Result<AccountStatus, String> {
-    if super::agy_home::activate_saved_account(&email)? {
-        return Ok(status(Kind::Antigravity).await);
+    let cur = verify_agy_live_email().await;
+    if super::agy_home::activate_saved_account(&email, cur.as_deref())? {
+        // Verify that the restored credential actually authenticates as `email`!
+        let verified = verify_agy_live_email().await;
+        if verified.as_deref().is_some_and(|v| v.eq_ignore_ascii_case(email.trim())) {
+            return Ok(status(Kind::Antigravity).await);
+        }
+        // Stale/corrupted keyring slot from an earlier bug: purge it and re-auth that email.
+        super::agy_home::purge_saved_secret(&email);
     }
     login_antigravity(app, state, Some(email)).await
 }
@@ -545,6 +511,84 @@ pub async fn google_account_remove(email: String) -> Result<AccountStatus, Strin
     Ok(status(Kind::Antigravity).await)
 }
 
+/// Unified multi-account list for any monthly-plan CLI (`antigravity`, `claude-cli`, `codex-cli`).
+#[tauri::command]
+pub async fn cli_accounts(provider: String) -> Result<Vec<CliAccount>, String> {
+    let k = kind(&provider)?;
+    match k {
+        Kind::Antigravity => {
+            let live = verify_agy_live_email().await;
+            Ok(super::agy_home::list_google_accounts_with_live(live.as_deref())
+                .into_iter()
+                .map(|g| CliAccount {
+                    email: g.email,
+                    active: g.active,
+                    saved: g.saved,
+                    plan: Some("Antigravity".into()),
+                })
+                .collect())
+        }
+        Kind::CodexCli => {
+            let st = status(Kind::CodexCli).await;
+            Ok(cli_accounts::list_codex_accounts(st.email.as_deref(), st.plan.as_deref()))
+        }
+        Kind::ClaudeCli => {
+            let st = status(Kind::ClaudeCli).await;
+            Ok(cli_accounts::list_claude_accounts(st.email.as_deref(), st.plan.as_deref()))
+        }
+    }
+}
+
+/// Unified account switch for any monthly-plan CLI.
+#[tauri::command]
+pub async fn cli_account_switch(
+    app: AppHandle,
+    state: State<'_, LoginState>,
+    provider: String,
+    email: String,
+) -> Result<AccountStatus, String> {
+    let k = kind(&provider)?;
+    match k {
+        Kind::Antigravity => google_account_switch(app, state, email).await,
+        Kind::CodexCli => {
+            if cli_accounts::activate_codex_account(&email)? {
+                let st = status(Kind::CodexCli).await;
+                if st.logged_in && st.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(email.trim())) {
+                    return Ok(st);
+                }
+            }
+            let _ = quick(Kind::CodexCli, logout_args(Kind::CodexCli)).await;
+            login_cli_other(app, state, Kind::CodexCli, Some(email)).await
+        }
+        Kind::ClaudeCli => {
+            if cli_accounts::activate_claude_account(&email)? {
+                let st = status(Kind::ClaudeCli).await;
+                if st.logged_in && st.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(email.trim())) {
+                    return Ok(st);
+                }
+            }
+            let _ = quick(Kind::ClaudeCli, logout_args(Kind::ClaudeCli)).await;
+            login_cli_other(app, state, Kind::ClaudeCli, Some(email)).await
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn cli_account_remove(provider: String, email: String) -> Result<AccountStatus, String> {
+    let k = kind(&provider)?;
+    match k {
+        Kind::Antigravity => google_account_remove(email).await,
+        Kind::CodexCli => {
+            cli_accounts::remove_cli_account("codex", &email)?;
+            Ok(status(Kind::CodexCli).await)
+        }
+        Kind::ClaudeCli => {
+            cli_accounts::remove_cli_account("claude", &email)?;
+            Ok(status(Kind::ClaudeCli).await)
+        }
+    }
+}
+
 #[tauri::command]
 pub fn plan_login_cancel(state: State<'_, LoginState>) {
     if let Some(tx) = state.cancel.lock().ok().and_then(|mut c| c.take()) {
@@ -560,6 +604,9 @@ pub async fn plan_logout(provider: String) -> Result<AccountStatus, String> {
         super::agy_home::clear_active_in_index();
         super::agy_home::clear_auth(true).map_err(|e| e.to_string())?;
         return Ok(status(k).await);
+    }
+    if k == Kind::CodexCli {
+        let _ = cli_accounts::sync_codex_live(true);
     }
     quick(k, logout_args(k)).await?;
     Ok(status(k).await)

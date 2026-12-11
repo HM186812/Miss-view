@@ -40,11 +40,6 @@ pub fn home_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("com.missviwe.app").join("agy-home"))
 }
 
-/// Path to Miss Viwe's saved per-account Antigravity profiles.
-pub fn accounts_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("com.missviwe.app").join("agy-accounts"))
-}
-
 fn real_gemini_dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("USERPROFILE")?).join(".gemini"))
 }
@@ -187,35 +182,85 @@ fn save_index(path: &Path, idx: &AccountIndex) -> Result<(), String> {
     std::fs::write(path, text).map_err(|e| e.to_string())
 }
 
-/// Current active Google email (from Miss Viwe's index, falling back to `~/.gemini/google_accounts.json`).
+/// Current active Google email from Miss Viwe's index (only when live keyring exists;
+/// callers with access to `agy login --status` should prefer `accounts::status` / `reconcile_live_email`).
 pub fn current_active_email() -> Option<String> {
     if !has_live_keyring() {
         return None;
     }
-    if let Some(p) = index_path() {
-        let idx = load_index(&p);
-        if let Some(e) = idx.active.filter(|s| !s.trim().is_empty()) {
+    if let Some(d) = real_gemini_dir() {
+        if let Some(e) = active_email(&d) {
             return Some(e);
         }
     }
-    real_gemini_dir().and_then(|d| active_email(&d))
+    index_path()
+        .map(|p| load_index(&p))
+        .and_then(|idx| idx.active)
+        .filter(|s| !s.trim().is_empty())
 }
 
 /// Snapshot `agy.exe`'s currently active Windows Credential Manager token under
-/// Miss Viwe's per-account keyring entry so switching away never loses it.
-pub fn snapshot_active_profile() -> Option<String> {
+/// `verified_email` (never guessing from stale `idx.active`).
+pub fn snapshot_verified_profile(verified_email: &str) -> Option<String> {
+    let email = verified_email.trim();
+    if account_dir_name(email).is_none() {
+        return None;
+    }
     let secret = read_agy_keyring()?;
-    let email = current_active_email()?;
-    write_saved_keyring(&email, &secret).ok()?;
+    write_saved_keyring(email, &secret).ok()?;
     if let Some(p) = index_path() {
         let mut idx = load_index(&p);
-        idx.active = Some(email.clone());
-        if !idx.saved.iter().any(|e| e.eq_ignore_ascii_case(&email)) {
-            idx.saved.push(email.clone());
+        idx.active = Some(email.to_string());
+        if !idx.saved.iter().any(|e| e.eq_ignore_ascii_case(email)) {
+            idx.saved.push(email.to_string());
         }
         let _ = save_index(&p, &idx);
     }
-    Some(email)
+    Some(email.to_string())
+}
+
+/// Sync `agy-accounts.json` and `google_accounts.json` when an external tool
+/// (`agy` in terminal/IDE) changed the live Google account. Never overwrites
+/// another saved account's keyring entry.
+pub fn reconcile_live_email(live_email: Option<&str>) {
+    let Some(email) = live_email.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if !has_live_keyring() {
+        return;
+    }
+    let _ = snapshot_verified_profile(email);
+    sync_active_email_files(email);
+}
+
+/// Update `google_accounts.json` (`active` + `old`) in both `~/.gemini` and `agy-home/.gemini`
+/// so Miss Viwe and the user's system `agy` stay on the exact same Google account.
+pub fn sync_active_email_files(email: &str) {
+    let clean = email.trim();
+    if account_dir_name(clean).is_none() {
+        return;
+    }
+    if let Some(real) = real_gemini_dir() {
+        let _ = write_active_in_google_accounts_json(&real, clean);
+    }
+    if let Some(home) = home_dir() {
+        let g = home.join(".gemini");
+        let _ = write_active_in_google_accounts_json(&g, clean);
+    }
+}
+
+fn write_active_in_google_accounts_json(dir: &Path, active: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join("google_accounts.json");
+    let (prev_active, mut old) = read_accounts_json(dir);
+    if let Some(prev) = prev_active {
+        if !prev.eq_ignore_ascii_case(active) && !old.iter().any(|e| e.eq_ignore_ascii_case(&prev)) {
+            old.push(prev);
+        }
+    }
+    old.retain(|e| !e.eq_ignore_ascii_case(active));
+    let payload = serde_json::json!({ "active": active, "old": old });
+    std::fs::write(path, serde_json::to_string_pretty(&payload).unwrap_or_default())
 }
 
 /// Extract an OAuth `access_token` from `agy.exe`'s keyring JSON payload (if present).
@@ -264,16 +309,23 @@ pub fn save_logged_in_account(email: Option<&str>) -> Option<String> {
     }
     clear_logged_out_marker();
     clear_cli_cache();
+    sync_active_email_files(&resolved);
     Some(resolved)
 }
 
-/// List all known Google accounts (saved keyring profiles + existing accounts from `~/.gemini`).
-pub fn list_google_accounts() -> Vec<GoogleAccount> {
-    let _ = snapshot_active_profile();
+/// List all known Google accounts, using verified `live_email` as truth when present.
+pub fn list_google_accounts_with_live(live_email: Option<&str>) -> Vec<GoogleAccount> {
+    if let Some(e) = live_email {
+        reconcile_live_email(Some(e));
+    }
     let idx = index_path().map(|p| load_index(&p)).unwrap_or_default();
     let real = real_gemini_dir();
     let live = has_live_keyring();
-    let active_now = if live { current_active_email() } else { None };
+    let active_now = if live {
+        live_email.map(String::from).or_else(current_active_email)
+    } else {
+        None
+    };
     let saved_check = |email: &str| read_saved_keyring(email).is_some();
     merge_google_accounts(&idx, real.as_deref(), active_now.as_deref(), saved_check)
 }
@@ -330,18 +382,23 @@ fn merge_google_accounts(
     list
 }
 
-/// Switch `agy.exe`'s live Windows Credential Manager entry to a saved Google account
-/// immediately (1-click, no browser login). Returns `Ok(false)` if not saved yet.
-pub fn activate_saved_account(email: &str) -> Result<bool, String> {
+/// Switch `agy.exe`'s live Windows Credential Manager entry to a saved Google account.
+/// Snapshots `current_verified_email` first (only if verified!) so another slot is never
+/// overwritten by mistake. Returns `Ok(false)` if not saved yet.
+pub fn activate_saved_account(email: &str, current_verified_email: Option<&str>) -> Result<bool, String> {
     let target = email.trim();
     let Some(secret) = read_saved_keyring(target) else {
         return Ok(false);
     };
-    // Preserve any refreshed token of the currently active account first.
-    let _ = snapshot_active_profile();
+    if let Some(cur) = current_verified_email.map(str::trim).filter(|s| !s.is_empty()) {
+        if !cur.eq_ignore_ascii_case(target) {
+            let _ = snapshot_verified_profile(cur);
+        }
+    }
     write_agy_keyring(&secret)?;
     clear_logged_out_marker();
     clear_cli_cache();
+    sync_active_email_files(target);
     if let Some(p) = index_path() {
         let mut idx = load_index(&p);
         idx.active = Some(target.to_string());
@@ -351,6 +408,11 @@ pub fn activate_saved_account(email: &str) -> Result<bool, String> {
         save_index(&p, &idx)?;
     }
     Ok(true)
+}
+
+/// Drop a corrupted/stale saved keyring slot so the user gets prompted to sign into it fresh.
+pub fn purge_saved_secret(email: &str) {
+    let _ = delete_saved_keyring(email.trim());
 }
 
 /// Remove a saved Google account profile from Windows Credential Manager and the index.
@@ -401,11 +463,6 @@ pub fn env(home: &Path) -> Vec<(String, String)> {
     vec![("USERPROFILE".into(), h.clone()), ("HOME".into(), h)]
 }
 
-/// True if the user explicitly signed out of Antigravity inside Miss Viwe.
-pub fn is_logged_out() -> bool {
-    home_dir().is_some_and(|h| h.join(".gemini").join(LOGGED_OUT_MARKER).is_file())
-}
-
 /// Remove cached Google OAuth credentials from Miss Viwe's clean home and mark
 /// it signed out (or ready for a fresh login when `mark_logged_out` is false).
 pub fn clear_auth(mark_logged_out: bool) -> std::io::Result<PathBuf> {
@@ -419,23 +476,6 @@ pub fn clear_logged_out_marker() {
     if let Some(home) = home_dir() {
         let _ = std::fs::remove_file(home.join(".gemini").join(LOGGED_OUT_MARKER));
     }
-}
-
-/// Read the OAuth token to revoke (refresh_token preferred, else access_token)
-/// from `agy-home` (or `~/.gemini` if `agy-home` has none). Never logged.
-pub fn current_oauth_token() -> Option<String> {
-    let candidates = [
-        home_dir().map(|h| h.join(".gemini").join("oauth_creds.json")),
-        std::env::var_os("USERPROFILE").map(|u| PathBuf::from(u).join(".gemini").join("oauth_creds.json")),
-    ];
-    for path in candidates.into_iter().flatten() {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Some(tok) = extract_revoke_token(&text) {
-                return Some(tok);
-            }
-        }
-    }
-    None
 }
 
 pub fn extract_revoke_token(json_text: &str) -> Option<String> {
@@ -628,6 +668,22 @@ mod tests {
         assert!(account_dir_name("not-an-email").is_none());
 
         let _ = std::fs::remove_dir_all(&real);
+    }
+
+    #[test]
+    fn sync_google_accounts_json_keeps_history_and_updates_active() {
+        let dir = temp("sync_ga");
+        std::fs::write(dir.join("google_accounts.json"), r#"{"active":"a@gmail.com","old":["legacy@gmail.com"]}"#).unwrap();
+        write_active_in_google_accounts_json(&dir, "b@gmail.com").unwrap();
+        let (act, old) = read_accounts_json(&dir);
+        assert_eq!(act.as_deref(), Some("b@gmail.com"));
+        assert!(old.contains(&"a@gmail.com".to_string()) && old.contains(&"legacy@gmail.com".to_string()));
+        write_active_in_google_accounts_json(&dir, "a@gmail.com").unwrap();
+        let (act2, old2) = read_accounts_json(&dir);
+        assert_eq!(act2.as_deref(), Some("a@gmail.com"));
+        assert!(!old2.iter().any(|e| e.eq_ignore_ascii_case("a@gmail.com")));
+        assert!(old2.iter().any(|e| e.eq_ignore_ascii_case("b@gmail.com")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Read-only live check against Windows Credential Manager (`gemini:antigravity`).

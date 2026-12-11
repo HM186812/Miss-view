@@ -62,6 +62,14 @@ export interface AccountStatus {
   plan: string | null;
 }
 
+/** One account known to Miss Viwe across any monthly-plan CLI. */
+export interface CliAccount {
+  email: string;
+  active: boolean;
+  saved: boolean;
+  plan?: string | null;
+}
+
 /** One Google account known to Miss Viwe (saved for 1-click switch or discovered in ~/.gemini). */
 export interface GoogleAccount {
   email: string;
@@ -80,6 +88,9 @@ export const planAccount = {
   switchGoogle: (email: string) => invoke<AccountStatus>("google_account_switch", { email }),
   addGoogle: () => invoke<AccountStatus>("google_account_add"),
   removeGoogle: (email: string) => invoke<AccountStatus>("google_account_remove", { email }),
+  listAccounts: (provider: string) => invoke<CliAccount[]>("cli_accounts", { provider }),
+  switchAccount: (provider: string, email: string) => invoke<AccountStatus>("cli_account_switch", { provider, email }),
+  removeAccount: (provider: string, email: string) => invoke<AccountStatus>("cli_account_remove", { provider, email }),
 };
 
 /** One line about who is signed in. */

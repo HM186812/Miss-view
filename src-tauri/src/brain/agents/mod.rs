@@ -6,9 +6,11 @@
 
 pub mod custom;
 pub mod devil;
+pub mod models;
 pub mod pipeline;
 pub mod run;
 pub mod verify;
+pub mod workflow;
 
 use serde::Serialize;
 
@@ -207,9 +209,19 @@ impl Stage {
 pub struct JobView {
     pub id: u64,
     pub agent: Agent,
-    pub label: &'static str,
+    #[serde(default)]
+    pub agent_id: String,
+    pub label: String,
     pub title: String,
     pub section: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub workflow_id: Option<String>,
+    #[serde(default)]
+    pub step_info: Option<String>,
     pub stage: Stage,
     /// Unix seconds.
     pub started: u64,
@@ -240,6 +252,10 @@ pub fn web_page_in(draft: &str) -> Option<String> {
 /// The note saved for a finished job: the work, then any critic notes left open.
 /// (The note gets the job's title as its heading, so the draft's own # line goes.)
 pub fn note_content(agent: Agent, outcome: &pipeline::Outcome) -> String {
+    note_content_named(agent.id(), outcome)
+}
+
+pub fn note_content_named(agent_id: &str, outcome: &pipeline::Outcome) -> String {
     let draft = outcome.draft.trim();
     let body = match draft.split_once('\n') {
         Some((first, rest)) if first.starts_with("# ") => rest.trim(),
@@ -254,7 +270,7 @@ pub fn note_content(agent: Agent, outcome: &pipeline::Outcome) -> String {
             outcome.problems_left.iter().map(|p| format!("> - {p}")).collect::<Vec<_>>().join("\n")
         ));
     }
-    s.push_str(&format!("\n\n<!-- ເຮັດໂດຍ agent-{} · ກວດໂດຍ agent-devil -->", agent.id()));
+    s.push_str(&format!("\n\n<!-- ເຮັດໂດຍ agent-{agent_id} · ກວດໂດຍ agent-devil -->"));
     s
 }
 

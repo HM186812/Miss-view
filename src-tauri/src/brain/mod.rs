@@ -6,6 +6,7 @@ pub mod agent_cli;
 pub mod agents;
 pub mod agy_acp;
 pub mod agy_home;
+pub mod cli_accounts;
 pub mod attach;
 pub mod anthropic;
 pub mod caps;

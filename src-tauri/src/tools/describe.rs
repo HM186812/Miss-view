@@ -13,7 +13,26 @@ pub fn describe(name: &str, input: &Value) -> String {
         "probe_url" => format!("{} {}", if s("method").is_empty() { "GET".to_string() } else { s("method") }, s("url")),
         "run_check" => s("command"),
         "project_files" | "project_read" => s("path"),
-        "dispatch_agent" => format!("agent-{} · {}", s("agent"), s("title")),
+        "dispatch_agent" => {
+            let model = s("model");
+            if model.is_empty() {
+                format!("agent-{} · {}", s("agent"), s("title"))
+            } else {
+                format!("agent-{} ({model}) · {}", s("agent"), s("title"))
+            }
+        }
+        "run_team_workflow" => {
+            let count = input.get("steps").and_then(Value::as_array).map_or(0, Vec::len);
+            format!("{} ({count} ຂັ້ນ)", s("title"))
+        }
+        "configure_team_agent" => {
+            if input.get("reset_brain").and_then(Value::as_bool) == Some(true) {
+                format!("{} → ສະໝອງຫຼັກ", s("agent"))
+            } else {
+                let target = [s("provider"), s("model")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join("/");
+                format!("{} → {target}", s("agent"))
+            }
+        }
         "get_news" => [s("topic"), s("query")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · "),
         "open_app" => s("name"),
         "media_control" | "volume" | "power" => {

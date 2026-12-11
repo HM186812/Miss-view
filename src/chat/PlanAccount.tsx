@@ -1,28 +1,26 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { SUBSCRIPTION_SETUP, accountText, planAccount, presetOf, type AccountStatus, type GoogleAccount } from "../ai/brain";
+import { SUBSCRIPTION_SETUP, accountText, planAccount, presetOf, type AccountStatus, type CliAccount } from "../ai/brain";
 
 /**
- * Sign-in for a monthly-plan brain: who is signed in, and buttons to sign
- * in, switch account or sign out. For Antigravity (Google), also lists saved
- * and existing Google accounts for 1-click switching and adding more accounts.
+ * Sign-in & unified multi-account switcher for monthly-plan CLIs
+ * (Antigravity Google, Claude Code, Codex), kept in sync with the user's system CLIs.
  */
 export function PlanAccount({ provider }: { provider: string }) {
   const name = presetOf(provider).label;
   const isGoogle = provider === "antigravity";
   const [acct, setAcct] = useState<AccountStatus | null>(null);
-  const [googleList, setGoogleList] = useState<GoogleAccount[]>([]);
+  const [accountList, setAccountList] = useState<CliAccount[]>([]);
   const [busy, setBusy] = useState<"login" | "logout" | "switch" | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [authCode, setAuthCode] = useState("");
   const [confirmOut, setConfirmOut] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  async function refreshGoogleList() {
-    if (!isGoogle) return;
+  async function refreshList() {
     try {
-      setGoogleList(await planAccount.listGoogle());
+      setAccountList(await planAccount.listAccounts(provider));
     } catch {
       // Ignore if CLI not installed yet.
     }
@@ -30,13 +28,11 @@ export function PlanAccount({ provider }: { provider: string }) {
 
   useEffect(() => {
     setAcct(null);
-    setGoogleList([]);
+    setAccountList([]);
     setMsg(null);
     setConfirmOut(false);
     planAccount.status(provider).then(setAcct).catch((e) => setMsg(String(e)));
-    if (provider === "antigravity") {
-      planAccount.listGoogle().then(setGoogleList).catch(() => {});
-    }
+    planAccount.listAccounts(provider).then(setAccountList).catch(() => {});
   }, [provider]);
 
   useEffect(() => {
@@ -56,12 +52,12 @@ export function PlanAccount({ provider }: { provider: string }) {
       if (switching && !isGoogle) await planAccount.logout(provider);
       const a = isGoogle ? await planAccount.addGoogle() : await planAccount.login(provider);
       setAcct(a);
-      await refreshGoogleList();
-      setMsg(a.logged_in ? "Login ສຳເລັດ ✓" : "ຍັງບໍ່ໄດ້ login: ລອງໃໝ່ອີກເທື່ອ");
+      await refreshList();
+      setMsg(a.logged_in ? `Login ສຳເລັດ${a.email ? `: ${a.email}` : ""} ✓` : "ຍັງບໍ່ໄດ້ login: ລອງໃໝ່ອີກເທື່ອ");
     } catch (e) {
       setMsg(String(e));
       planAccount.status(provider).then(setAcct).catch(() => {});
-      await refreshGoogleList();
+      await refreshList();
     } finally {
       setBusy(null);
       setUrl(null);
@@ -81,34 +77,34 @@ export function PlanAccount({ provider }: { provider: string }) {
     }
   }
 
-  async function pickGoogle(item: GoogleAccount) {
+  async function pickAccount(item: CliAccount) {
     if (item.active || busy) return;
     setMsg(null);
     setUrl(null);
     setConfirmOut(false);
     setBusy(item.saved ? "switch" : "login");
     try {
-      const a = await planAccount.switchGoogle(item.email);
+      const a = await planAccount.switchAccount(provider, item.email);
       setAcct(a);
-      await refreshGoogleList();
+      await refreshList();
       setMsg(a.logged_in ? `ສະຫຼັບໄປໃຊ້ ${a.email ?? item.email} ແລ້ວ ✓` : "ຍັງບໍ່ໄດ້ login: ລອງໃໝ່ອີກເທື່ອ");
     } catch (e) {
       setMsg(String(e));
       planAccount.status(provider).then(setAcct).catch(() => {});
-      await refreshGoogleList();
+      await refreshList();
     } finally {
       setBusy(null);
       setUrl(null);
     }
   }
 
-  async function removeGoogle(email: string) {
+  async function removeAccount(email: string) {
     if (busy) return;
     setMsg(null);
     setBusy("logout");
     try {
-      setAcct(await planAccount.removeGoogle(email));
-      await refreshGoogleList();
+      setAcct(await planAccount.removeAccount(provider, email));
+      await refreshList();
       setMsg(`ລຶບບັນຊີ ${email} ອອກແລ້ວ`);
     } catch (e) {
       setMsg(String(e));
@@ -122,7 +118,7 @@ export function PlanAccount({ provider }: { provider: string }) {
     setBusy("logout");
     try {
       setAcct(await planAccount.logout(provider));
-      await refreshGoogleList();
+      await refreshList();
       setMsg("ອອກຈາກລະບົບແລ້ວ");
     } catch (e) {
       setMsg(String(e));
@@ -134,10 +130,10 @@ export function PlanAccount({ provider }: { provider: string }) {
   return (
     <div className="plan-account" role="group" aria-label={`ບັນຊີ ${name}`}>
       <div className="plan-account-head">
-        <span className="plan-account-label">ບັນຊີ</span>
+        <span className="plan-account-label">ບັນຊີ (Sync ກັບລະບົບ)</span>
         <span className={acct?.logged_in ? "plan-account-who" : "plan-account-who muted"}>
           {busy === "login"
-            ? "ລໍ login ໃນ browser… (ເລືອກບັນຊີ Google ທີ່ຕ້ອງການ)"
+            ? "ລໍ login ໃນ browser… (ເລືອກບັນຊີທີ່ຕ້ອງການ)"
             : busy === "switch"
               ? "ກຳລັງສະຫຼັບບັນຊີ…"
               : acct
@@ -148,9 +144,9 @@ export function PlanAccount({ provider }: { provider: string }) {
 
       {acct && !acct.installed && <span className="muted url-hint">{SUBSCRIPTION_SETUP[provider]}</span>}
 
-      {isGoogle && acct?.installed && googleList.length > 0 && (
-        <div className="google-acct-list" role="radiogroup" aria-label="ເລືອກບັນຊີ Google">
-          {googleList.map((item) => (
+      {acct?.installed && accountList.length > 0 && (
+        <div className="google-acct-list" role="radiogroup" aria-label={`ເລືອກບັນຊີ ${name}`}>
+          {accountList.map((item) => (
             <div key={item.email} className={`google-acct-row${item.active ? " active" : ""}`}>
               <button
                 type="button"
@@ -158,11 +154,14 @@ export function PlanAccount({ provider }: { provider: string }) {
                 aria-checked={item.active}
                 className="google-acct-pick"
                 disabled={!!busy || item.active}
-                onClick={() => pickGoogle(item)}
+                onClick={() => pickAccount(item)}
                 title={item.active ? "ກຳລັງໃຊ້ບັນຊີນີ້" : item.saved ? "ກົດເພື່ອສະຫຼັບທັນທີ" : "ກົດເພື່ອ login ບັນຊີນີ້"}
               >
                 <span className={`google-acct-dot${item.active ? " on" : ""}`} aria-hidden />
-                <span className="google-acct-email">{item.email}</span>
+                <span className="google-acct-email">
+                  {item.email}
+                  {item.plan ? ` (${item.plan})` : ""}
+                </span>
                 <span className="google-acct-badge">
                   {item.active ? "ກຳລັງໃຊ້" : item.saved ? "ພ້ອມສະຫຼັບ" : "ຕ້ອງ login"}
                 </span>
@@ -172,7 +171,7 @@ export function PlanAccount({ provider }: { provider: string }) {
                   type="button"
                   className="google-acct-del"
                   disabled={!!busy}
-                  onClick={() => removeGoogle(item.email)}
+                  onClick={() => removeAccount(item.email)}
                   aria-label={`ລຶບ ${item.email}`}
                   title="ລຶບບັນຊີນີ້ອອກຈາກລາຍຊື່"
                 >
@@ -192,27 +191,25 @@ export function PlanAccount({ provider }: { provider: string }) {
               ເປີດໜ້າ login
             </button>
           </span>
-          {isGoogle && (
-            <div className="google-code-row">
-              <input
-                type="text"
-                value={authCode}
-                onChange={(e) => setAuthCode(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    sendAuthCode();
-                  }
-                }}
-                placeholder="ຖ້າໜ້າເວັບໃຫ້ລະຫັດ (code), ວາງໃສ່ນີ້…"
-                spellCheck={false}
-                aria-label="ລະຫັດຢືນຢັນ Google OAuth"
-              />
-              <button type="button" className="secondary" disabled={!authCode.trim()} onClick={sendAuthCode}>
-                ຢືນຢັນ
-              </button>
-            </div>
-          )}
+          <div className="google-code-row">
+            <input
+              type="text"
+              value={authCode}
+              onChange={(e) => setAuthCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  sendAuthCode();
+                }
+              }}
+              placeholder="ຖ້າໜ້າເວັບໃຫ້ລະຫັດ (code), ວາງໃສ່ນີ້…"
+              spellCheck={false}
+              aria-label="ລະຫັດຢືນຢັນ OAuth"
+            />
+            <button type="button" className="secondary" disabled={!authCode.trim()} onClick={sendAuthCode}>
+              ຢືນຢັນ
+            </button>
+          </div>
         </>
       )}
 
@@ -246,7 +243,7 @@ export function PlanAccount({ provider }: { provider: string }) {
           ) : acct.logged_in ? (
             <>
               <button type="button" className="secondary" disabled={!!busy} onClick={() => login(true)}>
-                ປ່ຽນບັນຊີ
+                + ປ່ຽນ / ເພີ່ມບັນຊີ
               </button>
               <button type="button" className="text-btn" disabled={!!busy} onClick={() => setConfirmOut(true)}>
                 ອອກຈາກລະບົບ

@@ -28,6 +28,10 @@ pub trait JobIo: Send + Sync {
     fn stage(&self, stage: Stage);
     /// Tokens a request used (counted in the month's spending).
     fn usage(&self, u: &Usage);
+    /// Tokens split by worker vs reviewer (`agent-devil`), defaulting to `usage`.
+    fn usage_for(&self, _is_reviewer: bool, u: &Usage) {
+        self.usage(u);
+    }
     fn cancelled(&self) -> bool;
     /// Persist progress after a completed stage so the job can resume on failure.
     fn checkpoint(&self, _round: usize, _draft: Option<&str>, _problems: &[String]) {}
@@ -68,6 +72,40 @@ pub async fn produce_from(
     initial_feedback: Option<(String, Vec<String>)>,
     custom_prompt: Option<&str>,
 ) -> Result<Outcome, JobError> {
+    produce_multi(
+        provider,
+        provider,
+        agent,
+        agent.id(),
+        agent.role(),
+        agent.tool_rounds(),
+        brief,
+        tools,
+        io,
+        start_round,
+        initial_feedback,
+        custom_prompt,
+    )
+    .await
+}
+
+/// Multi-model pipeline: worker specialist and `agent-devil` critic can run on
+/// separate providers/models, with configurable tool-round budget and custom identity.
+#[allow(clippy::too_many_arguments)]
+pub async fn produce_multi(
+    worker: &dyn Provider,
+    reviewer: &dyn Provider,
+    agent: Agent,
+    agent_id: &str,
+    agent_role: &str,
+    tool_rounds: usize,
+    brief: &str,
+    tools: &[ToolSpec],
+    io: &dyn JobIo,
+    start_round: usize,
+    initial_feedback: Option<(String, Vec<String>)>,
+    custom_prompt: Option<&str>,
+) -> Result<Outcome, JobError> {
     let mut feedback = initial_feedback;
     let mut round = start_round.min(MAX_FIXES);
     loop {
@@ -75,14 +113,14 @@ pub async fn produce_from(
             Some((existing, probs)) if probs.is_empty() && !existing.is_empty() => existing.clone(),
             _ => {
                 io.stage(Stage::Working { round });
-                let d = draft(provider, agent, brief, feedback.as_ref(), tools, io, custom_prompt).await?;
+                let d = draft(worker, agent, tool_rounds, brief, feedback.as_ref(), tools, io, custom_prompt).await?;
                 io.checkpoint(round, Some(&d), &[]);
                 d
             }
         };
         let mut problems = verify::check(&draft);
         io.stage(Stage::Reviewing { round });
-        let verdict = review(provider, agent, brief, &draft, io).await?;
+        let verdict = review(reviewer, agent_id, agent_role, brief, &draft, io).await?;
         let pass = verdict.pass && problems.is_empty();
         problems.extend(verdict.problems);
         if pass || round == MAX_FIXES {
@@ -108,9 +146,11 @@ pub fn work_request(brief: &str, feedback: Option<&(String, Vec<String>)>) -> St
     s
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn draft(
     provider: &dyn Provider,
     agent: Agent,
+    tool_rounds: usize,
     brief: &str,
     feedback: Option<&(String, Vec<String>)>,
     tools: &[ToolSpec],
@@ -127,8 +167,8 @@ async fn draft(
     let mut rounds = 0;
     loop {
         compact_old_results(&mut req.messages);
-        let reply = ask(provider, &req, io).await?;
-        if reply.calls.is_empty() || rounds >= agent.tool_rounds() {
+        let reply = ask(provider, &req, io, false).await?;
+        if reply.calls.is_empty() || rounds >= tool_rounds {
             return Ok(ReplyFilter::clean(&reply.text).0);
         }
         rounds += 1;
@@ -149,7 +189,7 @@ async fn draft(
             return Err(JobError::Cancelled);
         }
         req.messages.push(results);
-        if rounds == agent.tool_rounds() {
+        if rounds == tool_rounds {
             // Last round: write the piece with what was found.
             req.tools.clear();
             req.messages.push(Msg::new(Role::User, "No more tools now: deliver the finished piece."));
@@ -157,20 +197,20 @@ async fn draft(
     }
 }
 
-async fn review(provider: &dyn Provider, agent: Agent, brief: &str, draft: &str, io: &dyn JobIo) -> Result<devil::Verdict, JobError> {
+async fn review(provider: &dyn Provider, agent_id: &str, agent_role: &str, brief: &str, draft: &str, io: &dyn JobIo) -> Result<devil::Verdict, JobError> {
     let req = ChatRequest {
         system_stable: devil::SYSTEM.to_string(),
         system_memory: String::new(),
-        messages: vec![Msg::new(Role::User, devil::request(agent, brief, draft))],
+        messages: vec![Msg::new(Role::User, devil::request_for(agent_id, agent_role, brief, draft))],
         max_tokens: REVIEW_TOKENS,
         tools: Vec::new(),
     };
-    let reply = ask(provider, &req, io).await?;
+    let reply = ask(provider, &req, io, true).await?;
     Ok(devil::Verdict::parse(&reply.text))
 }
 
 /// One request with automatic retry on transient errors; gives up as soon as cancelled.
-async fn ask(provider: &dyn Provider, req: &ChatRequest, io: &dyn JobIo) -> Result<ChatReply, JobError> {
+async fn ask(provider: &dyn Provider, req: &ChatRequest, io: &dyn JobIo, is_reviewer: bool) -> Result<ChatReply, JobError> {
     let mut tries = 0usize;
     loop {
         if io.cancelled() {
@@ -187,7 +227,7 @@ async fn ask(provider: &dyn Provider, req: &ChatRequest, io: &dyn JobIo) -> Resu
         };
         match reply {
             Ok(r) => {
-                io.usage(&r.usage);
+                io.usage_for(is_reviewer, &r.usage);
                 return Ok(r);
             }
             Err(e) => {

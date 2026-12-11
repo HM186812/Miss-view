@@ -49,15 +49,18 @@ impl Verdict {
     }
 }
 
-/// What the critic is shown.
-pub fn request(agent: Agent, brief: &str, draft: &str) -> String {
+/// What the critic is shown (works for both built-in and custom agents).
+pub fn request_for(agent_id: &str, role: &str, brief: &str, draft: &str) -> String {
     format!(
-        "Work by agent-{} ({}).\n\n<brief>\n{}\n</brief>\n\n<draft>\n{}\n</draft>\n\nJudge the draft. JSON only.",
-        agent.id(),
-        agent.role(),
+        "Work by agent-{agent_id} ({role}).\n\n<brief>\n{}\n</brief>\n\n<draft>\n{}\n</draft>\n\nJudge the draft. JSON only.",
         brief.trim(),
         draft.trim()
     )
+}
+
+/// What the critic is shown.
+pub fn request(agent: Agent, brief: &str, draft: &str) -> String {
+    request_for(agent.id(), agent.role(), brief, draft)
 }
 
 #[cfg(test)]

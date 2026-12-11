@@ -20,12 +20,41 @@ export interface GeneralSettings {
   show_player: boolean;
 }
 
+export type ToolsMode = "research" | "balanced";
+
+export interface BrainOverride {
+  provider: string;
+  base_url: string;
+  model: string;
+}
+
+export interface TeamAgentConfig {
+  brain: BrainOverride | null;
+  tools_mode: ToolsMode;
+}
+
+export interface TeamConfig {
+  builtins: Record<string, TeamAgentConfig>;
+  devil: BrainOverride | null;
+}
+
+export interface ProviderStatus {
+  provider: string;
+  label: string;
+  base_url: string;
+  default_model: string;
+  kind: "subscription" | "api" | "local";
+  ready: boolean;
+}
+
 export interface CustomAgent {
   id: string;
   label: string;
   role: string;
   craft: string;
   default_section: "cars" | "creative" | "notes" | "documents";
+  brain?: BrainOverride | null;
+  tools_mode?: ToolsMode;
 }
 
 export type Section = "onboarding" | "brain" | "voice" | "character" | "memory" | "tools" | "team" | "skills" | "news" | "usage" | "general";
@@ -44,6 +73,9 @@ export const appSettings = {
   customAgentsList: () => invoke<CustomAgent[]>("custom_agents_list"),
   customAgentSave: (agent: CustomAgent) => invoke<CustomAgent[]>("custom_agent_save", { agent }),
   customAgentDelete: (id: string) => invoke<CustomAgent[]>("custom_agent_delete", { id }),
+  teamConfigGet: () => invoke<TeamConfig>("team_config_get"),
+  teamConfigSave: (config: TeamConfig) => invoke<TeamConfig>("team_config_save", { config }),
+  teamProvidersStatus: () => invoke<ProviderStatus[]>("team_providers_status"),
 };
 
 /** Which window this page is running in. */

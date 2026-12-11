@@ -76,6 +76,16 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
         "project_files" | "project_read" | "run_check" | "probe_url" => Err("this tool is only for the team's tester".into()),
         "fetch_url" => text(super::web::fetch(s(input, "url"))?),
         "dispatch_agent" => text(crate::brain::agents::dispatch(ctx.app, input)?),
+        "run_team_workflow" => text(crate::brain::agents::workflow::start_from_tool(ctx.app, input)?),
+        "configure_team_agent" => text(crate::brain::agents::models::configure_from_tool(
+            ctx.app,
+            s(input, "agent"),
+            s(input, "provider"),
+            s(input, "base_url"),
+            s(input, "model"),
+            input.get("tools_mode").and_then(Value::as_str),
+            input.get("reset_brain").and_then(Value::as_bool).unwrap_or(false),
+        )?),
         "agent_jobs" => text(crate::brain::agents::jobs_text(ctx.app)),
         "get_news" => {
             let max = input.get("max").and_then(Value::as_u64).map(|n| n as usize);
@@ -139,6 +149,10 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
             s(input, "role"),
             s(input, "craft"),
             s(input, "default_section"),
+            s(input, "provider"),
+            s(input, "base_url"),
+            s(input, "model"),
+            s(input, "tools_mode"),
         )?),
         "screenshot" => screenshot(ctx.last_shot, input.get("screen").and_then(Value::as_u64).map(|n| n as usize)),
         "click" => click(input, ctx.last_shot),

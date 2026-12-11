@@ -17,16 +17,19 @@ export function JobsBar({ onError }: { onError: (message: string) => void }) {
     <ul className="jobs" aria-label="ວຽກຂອງທີມ">
       {shown.map((j) => {
         const done = finished(j.stage);
-        const path = j.stage.kind === "done" ? j.stage.path : null;
+        const path = j.stage.kind === "done" && j.stage.path ? j.stage.path : null;
         const bad = j.stage.kind === "failed";
+        const modelTag = j.model ? `${j.provider ? `${j.provider}/` : ""}${j.model}` : "";
+        const meta = [j.step_info, modelTag].filter(Boolean).join(" · ");
         return (
           <li key={j.id} className={`job ${done ? "finished" : "open"} ${bad ? "bad" : ""}`}>
             <span className="job-mark" aria-hidden>
               {done ? <Glyph name={bad ? "warn" : "check"} size={12} /> : <span className="job-spin" />}
             </span>
-            <span className="job-text" title={`${j.label} · ${j.title}\n${stageText(j.stage)}`}>
+            <span className="job-text" title={`${j.label} · ${j.title}${meta ? ` (${meta})` : ""}\n${stageText(j.stage)}`}>
               <span className="job-title">
                 {j.label} · {j.title}
+                {meta && <span className="job-model"> · {meta}</span>}
               </span>
               <span className="job-stage">{stageText(j.stage)}</span>
             </span>

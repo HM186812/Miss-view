@@ -278,6 +278,13 @@ fn build_system_memory(app: &AppHandle, mem: &Memory, chat: i64, tier: mode::Tie
         }
         m.push_str(&skills);
     }
+    let team_models = super::agents::models::team_prompt_block(app);
+    if !team_models.is_empty() {
+        if !m.is_empty() {
+            m.push_str("\n\n");
+        }
+        m.push_str(&team_models);
+    }
     let team = super::agents::custom::prompt_block(app);
     if !team.is_empty() {
         if !m.is_empty() {

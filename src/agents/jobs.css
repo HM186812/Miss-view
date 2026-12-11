@@ -67,6 +67,10 @@
 .job-title {
   color: var(--c-text);
 }
+.job-model {
+  font-size: 11px;
+  color: var(--c-graphite);
+}
 .job-stage {
   font-size: 11px;
   color: var(--c-graphite);

@@ -17,10 +17,15 @@ export type Stage =
 export interface Job {
   id: number;
   agent: "dev" | "design" | "creative" | "research" | "test";
+  agent_id?: string;
   /** "ທີມສ້າງສັນ", … */
   label: string;
   title: string;
   section: string;
+  provider?: string;
+  model?: string;
+  workflow_id?: string | null;
+  step_info?: string | null;
   stage: Stage;
   /** Unix seconds. */
   started: number;

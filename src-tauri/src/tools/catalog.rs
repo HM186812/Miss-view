@@ -193,7 +193,8 @@ pub const TOOLS: &[Tool] = &[
                       dev = code, web pages, apps, technical plans; design = UI/UX, design systems, SVG drawings; \
                       creative = story plots, screenplays, novels, songs; research = looking things up (news, web pages, the knowledge base); \
                       test = testing a software project in a folder on this computer (reads its code, runs its tests, checks its running web app or API) \
-                      and reporting the problems. A critic checks the work, then the user is asked before it is saved. Use only when the user asks for such work; \
+                      and reporting the problems. Each agent uses its configured provider/model (or you can override provider/model for this job). \
+                      A critic checks the work, then the user is asked before it is saved. Use only when the user asks for such work; \
                       if the goal, scope or approach is still open-ended, clarify it with the user once before dispatching. \
                       Tell them it has started. The brief must hold everything needed: your team doesn't see this chat or your memories.",
         schema: || {
@@ -201,11 +202,68 @@ pub const TOOLS: &[Tool] = &[
                 json!({
                     "agent": { "type": "string", "description": "Built-in specialist (dev, design, creative, research, test) or any custom specialist id listed in <custom_team>" },
                     "title": { "type": "string", "description": "A few words naming the work, in the user's language" },
-                    "brief": { "type": "string", "description": "What to make, for whom, length, style, language (Lao unless asked otherwise), facts to use; for test: what to test and how the app is started or where it runs (e.g. http://localhost:5173)" },
+                    "brief": { "type": "string", "description": "What to make, for whom, length, style, language (Lao unless asked otherwise), facts to use; for test/project work: what to inspect/build/test and how the app runs" },
                     "section": section_schema(),
-                    "project": { "type": "string", "description": "test only: the project's folder, full path (e.g. D:\\code\\shop-app)" }
+                    "project": { "type": "string", "description": "Project folder full path (required for test; optional for balanced-mode agents)" },
+                    "provider": { "type": "string", "description": "Optional per-job provider override (e.g. antigravity, claude-cli, codex-cli, openai, anthropic, gemini, ollama)" },
+                    "model": { "type": "string", "description": "Optional per-job model override" }
                 }),
                 &["agent", "title", "brief", "section"],
+            )
+        },
+    },
+    Tool {
+        name: "run_team_workflow",
+        level: Level::Ask,
+        label: "ແລ່ນວຽກເປັນທີມຫຼາຍຂັ້ນ",
+        description: "Run a multi-step team pipeline (2 to 5 steps) across specialists using different models if needed. \
+                      Each step passes its verified output as context to the next step automatically (e.g., research -> dev -> test, or cds-architect -> cds-backend-api -> cds-qa-security).",
+        schema: || {
+            obj(
+                json!({
+                    "title": { "type": "string", "description": "Short workflow name in the user's language" },
+                    "steps": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 5,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "agent": { "type": "string", "description": "Agent id (built-in or custom)" },
+                                "title": { "type": "string", "description": "Short step deliverable title" },
+                                "brief": { "type": "string", "description": "Clear instructions for this step (receives previous step output automatically)" },
+                                "section": section_schema(),
+                                "project": { "type": "string", "description": "Optional project folder full path (required if agent is test)" },
+                                "provider": { "type": "string", "description": "Optional provider override for this step" },
+                                "model": { "type": "string", "description": "Optional model override for this step" },
+                                "save": { "type": "boolean", "description": "Save this step output as a note/file? Default false for intermediate steps, true for last step." }
+                            },
+                            "required": ["agent", "title", "brief"]
+                        }
+                    }
+                }),
+                &["title", "steps"],
+            )
+        },
+    },
+    Tool {
+        name: "configure_team_agent",
+        level: Level::Ask,
+        label: "ຕັ້ງຄ່າ model ທີມ",
+        description: "Assign or update which provider/model and tool access mode a team specialist uses ('research' or 'balanced'). \
+                      Works for built-in roles (dev, design, creative, research, test), the critic ('devil'), or any custom agent id. \
+                      Only pick providers listed as ready in <team_models>.",
+        schema: || {
+            obj(
+                json!({
+                    "agent": { "type": "string", "description": "Agent id: dev, design, creative, research, test, devil, or a custom agent id" },
+                    "provider": { "type": "string", "description": "Provider id (e.g. antigravity, claude-cli, codex-cli, openai, anthropic, gemini, ollama)" },
+                    "base_url": { "type": "string", "description": "Optional custom base_url (auto-filled for known presets)" },
+                    "model": { "type": "string", "description": "Model id for that provider" },
+                    "tools_mode": { "type": "string", "enum": ["research", "balanced"], "description": "Optional tool scope: research (web/notes only) or balanced (also project & files with approval)" },
+                    "reset_brain": { "type": "boolean", "description": "True to reset this agent back to Viwe's main brain" }
+                }),
+                &["agent"],
             )
         },
     },
@@ -374,7 +432,7 @@ pub const TOOLS: &[Tool] = &[
         level: Level::Ask,
         label: "ສ້າງທີມເອເຈັ້ນໃໝ່",
         description: "Create or update a custom specialist sub-agent in Miss Viwe's team for a recurring type of work \
-                      (e.g. marketing, finance, translator, mechanic). Custom agents run in the background with read-only tools only.",
+                      (e.g. marketing, finance, translator, mechanic). Optionally set a dedicated provider/model and tools_mode ('research' or 'balanced').",
         schema: || {
             obj(
                 json!({
@@ -382,7 +440,11 @@ pub const TOOLS: &[Tool] = &[
                     "label": { "type": "string", "description": "Display label in Lao or English, e.g. 'ທີມການຕະຫຼາດ'" },
                     "role": { "type": "string", "description": "Short role description, e.g. 'digital marketing and Lao copywriting specialist'" },
                     "craft": { "type": "string", "description": "Detailed instructions, style and quality standards for this specialist" },
-                    "default_section": section_schema()
+                    "default_section": section_schema(),
+                    "provider": { "type": "string", "description": "Optional provider id (e.g. claude-cli, codex-cli, antigravity, openai, gemini, ollama)" },
+                    "base_url": { "type": "string", "description": "Optional base_url (auto-filled for standard providers)" },
+                    "model": { "type": "string", "description": "Optional model id for this specialist" },
+                    "tools_mode": { "type": "string", "enum": ["research", "balanced"], "description": "research (web/notes only) or balanced (also project/files with approval)" }
                 }),
                 &["id", "label", "role", "craft"],
             )

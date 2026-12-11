@@ -139,6 +139,18 @@ pub struct JobCheckpoint {
     pub round: usize,
     pub draft: Option<String>,
     pub problems: Vec<String>,
+    #[serde(default)]
+    pub custom_label: Option<String>,
+    #[serde(default)]
+    pub custom_prompt: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub tools_mode: Option<String>,
 }
 
 pub fn chat_checkpoint_id(chat_id: i64) -> String {
@@ -261,6 +273,12 @@ mod tests {
             round: 1,
             draft: Some("# Draft".into()),
             problems: vec!["fix chart".into()],
+            custom_label: None,
+            custom_prompt: None,
+            provider: Some("codex-cli".into()),
+            base_url: Some("local://codex-cli".into()),
+            model: Some("gpt-5.4".into()),
+            tools_mode: Some("balanced".into()),
         };
         let json = serde_json::to_string(&cp).unwrap();
         mem.save_checkpoint("job:1", "job", &cp.title, 0, &json, "timeout").unwrap();
