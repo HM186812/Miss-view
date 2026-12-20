@@ -31,6 +31,8 @@ describe("helpers", () => {
     expect(defaultText(0, 1)).toBe("ອ່ານໄຟລ໌ນີ້ແດ່");
     expect(defaultText(1, 0)).toBe("ເບິ່ງຮູບນີ້ແດ່");
     expect(defaultText(2, 3)).toContain("ໄຟລ໌");
+    expect(defaultText(0, 0, 1)).toContain("ວິດີໂອ");
+    expect(defaultText(0, 1, 1)).toContain("ວິດີໂອ");
     const b = base64Blob("aGk=", "image/png");
     expect(b.type).toBe("image/png");
     expect(new Uint8Array(await b.arrayBuffer())).toEqual(new Uint8Array([104, 105]));
@@ -44,5 +46,6 @@ describe("canSend", () => {
     expect(canSend("ສະບາຍດີ", 0, 0)).toBe(true);
     expect(canSend("", 1, 0)).toBe(true);
     expect(canSend("", 0, 1)).toBe(true);
+    expect(canSend("", 0, 0, 1)).toBe(true);
   });
 });

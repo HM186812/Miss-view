@@ -2,6 +2,7 @@ import { docBadge, type AttachedDoc } from "./attach";
 import { Glyph } from "./glyphs";
 import type { Attached } from "./images";
 import { quoteLine } from "./turns";
+import { formatTimestamp, type AttachedVideo } from "./video";
 
 interface Props {
   /** The earlier message the next one replies to. */
@@ -11,13 +12,25 @@ interface Props {
   onRemovePic: (id: number) => void;
   docs: AttachedDoc[];
   onRemoveDoc: (path: string) => void;
+  videos: AttachedVideo[];
+  onRemoveVideo: (id: number) => void;
   /** Files are being dragged over the window. */
   dragging: boolean;
 }
 
 /** What goes with the next message, above the input box: the message it
- *  replies to, pictures, files, and where to drop more. */
-export function Outgoing({ replyTo, onUnreply, pics, onRemovePic, docs, onRemoveDoc, dragging }: Props) {
+ *  replies to, pictures, videos, files, and where to drop more. */
+export function Outgoing({
+  replyTo,
+  onUnreply,
+  pics,
+  onRemovePic,
+  docs,
+  onRemoveDoc,
+  videos,
+  onRemoveVideo,
+  dragging,
+}: Props) {
   return (
     <>
       {replyTo && (
@@ -43,6 +56,25 @@ export function Outgoing({ replyTo, onUnreply, pics, onRemovePic, docs, onRemove
           ))}
         </ul>
       )}
+      {videos.length > 0 && (
+        <ul className="chat-videos" aria-label="ວິດີໂອທີ່ຈະສົ່ງ">
+          {videos.map((v) => (
+            <li key={v.id} title={v.path ?? v.name}>
+              {v.thumbUrl && <img className="chat-video-thumb" src={v.thumbUrl} alt="" />}
+              <span className="chat-video-meta">
+                <span className="chat-video-name">{v.name}</span>
+                <span className="chat-video-sub">
+                  {v.duration > 0 ? `${formatTimestamp(v.duration)} · ` : ""}
+                  {v.frames.length} ເຟຣມ
+                </span>
+              </span>
+              <button type="button" onClick={() => onRemoveVideo(v.id)} aria-label={`ເອົາ ${v.name} ອອກ`}>
+                <Glyph name="close" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {docs.length > 0 && (
         <ul className="chat-docs" aria-label="ໄຟລ໌ທີ່ຈະສົ່ງ">
           {docs.map((d) => (
@@ -56,7 +88,7 @@ export function Outgoing({ replyTo, onUnreply, pics, onRemovePic, docs, onRemove
           ))}
         </ul>
       )}
-      {dragging && <div className="chat-drop">ປ່ອຍໄຟລ໌ ຫຼື ຮູບໃສ່ນີ້ ເພື່ອສົ່ງໃຫ້ Viwe</div>}
+      {dragging && <div className="chat-drop">ປ່ອຍໄຟລ໌, ຮູບ ຫຼື ວິດີໂອໃສ່ນີ້ ເພື່ອສົ່ງໃຫ້ Viwe</div>}
     </>
   );
 }

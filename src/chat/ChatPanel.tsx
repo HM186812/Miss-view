@@ -28,6 +28,7 @@ import { ReplyBubble, SentList } from "./ChatLog";
 import { type Attached } from "./images";
 import { addDocs, canSend, defaultText, MAX_DOCS, MAX_PICS, type AttachedDoc } from "./attach";
 import { useAttachments } from "./useAttachments";
+import { MAX_VIDEOS, videoContextNote, type AttachedVideo } from "./video";
 import { Outgoing } from "./Outgoing";
 import { ModeButton, OverBudget } from "./ModeButton";
 import { baseName, newTurn, nextQueued, patchTurn, quoteLine, takeQueued, turnsFrom, type Turn } from "./turns";
@@ -35,7 +36,7 @@ import { baseName, newTurn, nextQueued, patchTurn, quoteLine, takeQueued, turnsF
 /** An earlier message and her answer, which a new message replies to. */
 type Quote = { user: string; reply: string };
 /** What goes with a queued message besides its words. */
-type Extras = { pics: Attached[]; docs: AttachedDoc[]; quote: Quote | null };
+type Extras = { pics: Attached[]; docs: AttachedDoc[]; videos: AttachedVideo[]; quote: Quote | null };
 
 /** Text from the voice side (a transcript or a notice). `n` makes repeats distinct. */
 export interface VoiceInput {
@@ -91,9 +92,9 @@ export function ChatPanel(props: Props) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  /** Pictures and files waiting to be sent with the next message. */
+  /** Pictures, videos and files waiting to be sent with the next message. */
   const attach = useAttachments(setNotice);
-  const { pics, setPics, docs, setDocs } = attach;
+  const { pics, setPics, docs, setDocs, videos, setVideos } = attach;
   /** The earlier message (and her answer) the next one replies to. */
   const [replyTo, setReplyTo] = useState<Quote | null>(null);
   /** She said High mode is needed for this message (the text to send again). */
@@ -241,17 +242,31 @@ export function ChatPanel(props: Props) {
   }, [busy, turns]);
 
   /** Add a message to the chat; it is sent as soon as she is free. */
-  function enqueue(text: string, images: Attached[] = [], files: AttachedDoc[] = [], quote: Quote | null = null) {
+  function enqueue(
+    text: string,
+    images: Attached[] = [],
+    files: AttachedDoc[] = [],
+    quote: Quote | null = null,
+    vids: AttachedVideo[] = [],
+  ) {
     const key = ++keyRef.current;
-    if (images.length || files.length || quote) queuedFiles.current.set(key, { pics: images, docs: files, quote });
+    if (images.length || files.length || vids.length || quote) {
+      queuedFiles.current.set(key, { pics: images, docs: files, videos: vids, quote });
+    }
     const paths = files.map((f) => f.path);
-    setTurns((t) => [...t, newTurn(key, text, images.length, paths, quote ? quoteLine(quote.user) : "")]);
+    const frameCount = vids.reduce((n, v) => n + v.frames.length, 0);
+    setTurns((t) => [...t, newTurn(key, text, images.length + frameCount, paths, quote ? quoteLine(quote.user) : "")]);
   }
 
   async function answer(turn: Turn) {
     if (busyRef.current) return;
     busyRef.current = true;
-    const { pics: images, docs: files, quote } = queuedFiles.current.get(turn.key) ?? { pics: [], docs: [], quote: null };
+    const {
+      pics: images,
+      docs: files,
+      videos: vids,
+      quote,
+    } = queuedFiles.current.get(turn.key) ?? { pics: [], docs: [], videos: [], quote: null };
     queuedFiles.current.delete(turn.key);
     onSendStart();
     setNotice(null);
@@ -272,13 +287,18 @@ export function ChatPanel(props: Props) {
         }
         setStreaming((s) => s + payload);
       });
+      const allImages = [
+        ...images.map(({ media_type, base64 }) => ({ media_type, base64 })),
+        ...vids.flatMap((v) => v.frames.map(({ media_type, base64 }) => ({ media_type, base64 }))),
+      ].slice(0, 16);
       const reply = await brain.send(
         turn.user,
         localTimeString(),
-        images.map(({ media_type, base64 }) => ({ media_type, base64 })),
+        allImages,
         files.map((f) => f.path),
         quote,
         watchRef.current,
+        videoContextNote(vids),
       );
       const text = [reply.text, reply.notice, reply.error ? errorText(reply.error) : null].filter(Boolean).join("\n") || "…";
       const { steps: done, works, secs } = reply.extra;
@@ -294,6 +314,7 @@ export function ChatPanel(props: Props) {
       setInput((i) => i || turn.user);
       if (images.length) setPics((p) => (p.length ? p : images));
       if (files.length) setDocs((d) => (d.length ? d : files));
+      if (vids.length) setVideos((v) => (v.length ? v : vids));
       if (quote) setReplyTo((q) => q ?? quote);
       if (needsSettings(err)) window.setTimeout(onOpenSettings, 1800);
     } finally {
@@ -411,11 +432,12 @@ export function ChatPanel(props: Props) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     const typed = input.trim();
-    if (!typed && !pics.length && !docs.length) return;
-    // A picture or file alone still needs words for the model.
-    const text = typed || defaultText(pics.length, docs.length);
+    if (!typed && !pics.length && !docs.length && !videos.length) return;
+    // A picture, video or file alone still needs words for the model.
+    const text = typed || defaultText(pics.length, docs.length, videos.length);
     const images = pics;
     const files = docs;
+    const vids = videos;
 
     switch (text) {
       case "/settings":
@@ -446,14 +468,14 @@ export function ChatPanel(props: Props) {
     setInput("");
     attach.clear();
     setReplyTo(null);
-    enqueue(text, images, files, replyTo);
+    enqueue(text, images, files, replyTo, vids);
   }
 
   const listening =
     phase === "listening" ? "🎙️ ກຳລັງຟັງ… (ປ່ອຍປຸ່ມເມື່ອເວົ້າແລ້ວ)" : phase === "transcribing" ? "✍️ ກຳລັງແປງສຽງ…" : null;
   const bubble = listening ?? retryStatus ?? notice;
   const waiting = turns.filter((t) => t.status === "queued").length;
-  const sendable = canSend(input, pics.length, docs.length);
+  const sendable = canSend(input, pics.length, docs.length, videos.length);
   const activeStep = [...steps].reverse().find((s) => s.status === "running" || s.status === "asking");
   const compactText =
     listening ??
@@ -561,6 +583,8 @@ export function ChatPanel(props: Props) {
         onRemovePic={(id) => setPics((all) => all.filter((x) => x.id !== id))}
         docs={docs}
         onRemoveDoc={(path) => setDocs((all) => all.filter((x) => x.path !== path))}
+        videos={videos}
+        onRemoveVideo={(id) => setVideos((all) => all.filter((x) => x.id !== id))}
         dragging={attach.dragging}
       />
       <form className="chat-row" onSubmit={submit}>
@@ -578,16 +602,32 @@ export function ChatPanel(props: Props) {
             }
           }}
           onPaste={(e) => {
-            const files = Array.from(e.clipboardData.items)
+            const items = Array.from(e.clipboardData.items);
+            const imgFiles = items
               .filter((i) => i.type.startsWith("image/"))
               .map((i) => i.getAsFile())
               .filter((f): f is File => !!f);
-            if (files.length) {
+            const vidFiles = items
+              .filter((i) => i.type.startsWith("video/"))
+              .map((i) => i.getAsFile())
+              .filter((f): f is File => !!f);
+            if (imgFiles.length || vidFiles.length) {
               e.preventDefault();
-              attach.addPictures(files);
+              if (imgFiles.length) attach.addPictures(imgFiles);
+              if (vidFiles.length) attach.addVideoBlobs(vidFiles);
             }
           }}
-          placeholder={docs.length ? "ຖາມກ່ຽວກັບໄຟລ໌…" : pics.length ? "ຖາມກ່ຽວກັບຮູບ…" : busy ? "ພິມຕໍ່ໄດ້ເລີຍ, ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ…" : "ລົມກັບ Miss Viwe…"}
+          placeholder={
+            videos.length
+              ? "ຖາມກ່ຽວກັບວິດີໂອ…"
+              : docs.length
+                ? "ຖາມກ່ຽວກັບໄຟລ໌…"
+                : pics.length
+                  ? "ຖາມກ່ຽວກັບຮູບ…"
+                  : busy
+                    ? "ພິມຕໍ່ໄດ້ເລີຍ, ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ…"
+                    : "ລົມກັບ Miss Viwe…"
+          }
         />
         <div className="chat-tools">
           <ModeButton refresh={replies} disabled={busy} />
@@ -604,10 +644,10 @@ export function ChatPanel(props: Props) {
           <button
             type="button"
             className="chat-btn"
-            disabled={pics.length >= MAX_PICS && docs.length >= MAX_DOCS}
+            disabled={pics.length >= MAX_PICS && docs.length >= MAX_DOCS && videos.length >= MAX_VIDEOS}
             onClick={() => attach.pick()}
-            aria-label="ແນບໄຟລ໌ ຫຼື ຮູບ"
-            title="ແນບຮູບ ຫຼື ເອກະສານ: PDF, Word, Excel, PowerPoint, ໄຟລ໌ຂໍ້ຄວາມ (ລາກມາວາງ ຫຼື ວາງຮູບດ້ວຍ Ctrl+V ກໍໄດ້)"
+            aria-label="ແນບໄຟລ໌, ຮູບ ຫຼື ວິດີໂອ"
+            title="ແນບຮູບ, ວິດີໂອ (MP4, WebM, MOV…) ຫຼື ເອກະສານ: PDF, Word, Excel, PowerPoint, ໄຟລ໌ຂໍ້ຄວາມ (ລາກມາວາງ ຫຼື ວາງດ້ວຍ Ctrl+V ກໍໄດ້)"
           >
             <Glyph name="attach" />
           </button>

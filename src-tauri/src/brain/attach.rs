@@ -19,8 +19,11 @@ const TOTAL_FILE_CHARS: usize = 180_000;
 const MIN_FILE_CHARS: usize = 8_000;
 /// Biggest picture file opened (it is shrunk before sending).
 const IMAGE_MAX_BYTES: u64 = 25 * 1024 * 1024;
+/// Biggest video file opened (keyframes are extracted before sending).
+const VIDEO_MAX_BYTES: u64 = 150 * 1024 * 1024;
 
 const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+const VIDEO_EXTS: &[&str] = &["mp4", "webm", "mov", "m4v", "mkv", "avi", "ogv", "wmv"];
 /// Offered in the picker; any other text file still works when dropped.
 const DOC_EXTS: &[&str] = &["pdf", "docx", "xlsx", "xlsm", "xls", "ods", "pptx", "txt", "md", "csv", "json", "html", "xml", "log"];
 
@@ -32,11 +35,15 @@ pub fn is_image(p: &Path) -> bool {
     IMAGE_EXTS.contains(&ext(p).as_str())
 }
 
+pub fn is_video(p: &Path) -> bool {
+    VIDEO_EXTS.contains(&ext(p).as_str())
+}
+
 #[derive(Serialize, Debug, PartialEq)]
 pub struct AttachInfo {
     pub path: String,
     pub name: String,
-    /// "image" or "doc".
+    /// "image", "video" or "doc".
     pub kind: &'static str,
     /// Why it can't be used: secret | missing | folder | big | binary | unreadable (UI says it in Lao).
     pub error: Option<&'static str>,
@@ -49,7 +56,15 @@ pub struct AttachInfo {
 pub fn info(path: &Path) -> AttachInfo {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let image = is_image(path);
-    let mut out = AttachInfo { path: path.to_string_lossy().into_owned(), name, kind: if image { "image" } else { "doc" }, error: None, detail: None };
+    let video = !image && is_video(path);
+    let kind = if image {
+        "image"
+    } else if video {
+        "video"
+    } else {
+        "doc"
+    };
+    let mut out = AttachInfo { path: path.to_string_lossy().into_owned(), name, kind, error: None, detail: None };
     let fail = |mut o: AttachInfo, e: &'static str| {
         o.error = Some(e);
         o
@@ -66,6 +81,9 @@ pub fn info(path: &Path) -> AttachInfo {
     }
     if image {
         return if meta.len() > IMAGE_MAX_BYTES { fail(out, "big") } else { out };
+    }
+    if video {
+        return if meta.len() > VIDEO_MAX_BYTES { fail(out, "big") } else { out };
     }
     match files::read_file_max(path, 1, 1) {
         Ok(_) => out,
@@ -113,12 +131,13 @@ pub fn history_note(paths: &[String]) -> String {
 #[tauri::command]
 pub async fn attach_pick(app: AppHandle) -> Result<Vec<String>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
-        let all: Vec<&str> = IMAGE_EXTS.iter().chain(DOC_EXTS).copied().collect();
+        let all: Vec<&str> = IMAGE_EXTS.iter().chain(VIDEO_EXTS).chain(DOC_EXTS).copied().collect();
         app.dialog()
             .file()
-            .set_title("ແນບໄຟລ໌ ຫຼື ຮູບ")
-            .add_filter("ຮູບ ແລະ ເອກະສານ", &all)
+            .set_title("ແນບໄຟລ໌, ຮູບ ຫຼື ວິດີໂອ")
+            .add_filter("ຮູບ, ວິດີໂອ ແລະ ເອກະສານ", &all)
             .add_filter("ຮູບ", IMAGE_EXTS)
+            .add_filter("ວິດີໂອ", VIDEO_EXTS)
             .add_filter("ເອກະສານ", DOC_EXTS)
             .add_filter("ທຸກໄຟລ໌", &["*"])
             .blocking_pick_files()
@@ -160,6 +179,138 @@ pub async fn attach_image(path: String) -> Result<ImageFile, String> {
     Ok(ImageFile { media_type: media_type.into(), base64: base64::engine::general_purpose::STANDARD.encode(bytes) })
 }
 
+/// Raw video bytes for the WebView to extract keyframes from (no base64/JSON overhead).
+#[tauri::command]
+pub async fn attach_video(path: String) -> Result<tauri::ipc::Response, String> {
+    let p = PathBuf::from(&path);
+    if !is_video(&p) || info(&p).error.is_some() {
+        return Err("not a video that can be opened".into());
+    }
+    let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(p))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[derive(Serialize)]
+pub struct VideoFrame {
+    pub time: f64,
+    pub media_type: String,
+    pub base64: String,
+}
+
+#[derive(Serialize)]
+pub struct VideoFramesResult {
+    pub duration: f64,
+    pub width: u32,
+    pub height: u32,
+    pub frames: Vec<VideoFrame>,
+}
+
+/// Fallback when WebView2 cannot decode a video container/codec (e.g. MKV/AVI):
+/// uses `ffmpeg`/`ffprobe` if installed on PATH.
+#[tauri::command]
+pub async fn attach_video_frames(path: String, max_frames: Option<usize>) -> Result<VideoFramesResult, String> {
+    let p = PathBuf::from(&path);
+    if !is_video(&p) || info(&p).error.is_some() {
+        return Err("not a video that can be opened".into());
+    }
+    let count = max_frames.unwrap_or(6).clamp(1, 8);
+    tauri::async_runtime::spawn_blocking(move || extract_frames_ffmpeg(&p, count))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn hidden_cmd(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+fn extract_frames_ffmpeg(path: &Path, count: usize) -> Result<VideoFramesResult, String> {
+    use base64::Engine;
+    // Probe duration and dimensions (best-effort; ffmpeg still works without it).
+    let (mut duration, mut width, mut height) = (0.0_f64, 0_u32, 0_u32);
+    if let Ok(out) = hidden_cmd("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json"])
+        .arg(path)
+        .output()
+    {
+        if out.status.success() {
+            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                if let Some(d) = v.pointer("/format/duration").and_then(|x| x.as_str()).and_then(|s| s.parse::<f64>().ok()) {
+                    if d.is_finite() && d > 0.0 {
+                        duration = d;
+                    }
+                }
+                if let Some(w) = v.pointer("/streams/0/width").and_then(|x| x.as_u64()) {
+                    width = w as u32;
+                }
+                if let Some(h) = v.pointer("/streams/0/height").and_then(|x| x.as_u64()) {
+                    height = h as u32;
+                }
+            }
+        }
+    }
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = std::env::temp_dir().join(format!("viwe-vid-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&tmp).map_err(|e| format!("temp folder failed: {e}"))?;
+
+    let mut frames = Vec::new();
+    let res = (|| -> Result<(), String> {
+        let times: Vec<f64> = if duration > 0.5 {
+            (0..count).map(|i| duration * ((i as f64) + 0.5) / (count as f64)).collect()
+        } else {
+            vec![0.0]
+        };
+        for (idx, t) in times.iter().enumerate() {
+            let out_file = tmp.join(format!("frame-{idx}.jpg"));
+            let output = hidden_cmd("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-ss", &format!("{t:.3}"), "-i"])
+                .arg(path)
+                .args(["-frames:v", "1", "-vf", "scale='min(1024,iw)':-2", "-q:v", "4"])
+                .arg(&out_file)
+                .output()
+                .map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        "ffmpeg_missing".to_string()
+                    } else {
+                        format!("ffmpeg failed: {e}")
+                    }
+                })?;
+            if output.status.success() {
+                if let Ok(bytes) = std::fs::read(&out_file) {
+                    if !bytes.is_empty() {
+                        frames.push(VideoFrame {
+                            time: *t,
+                            media_type: "image/jpeg".into(),
+                            base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+                        });
+                    }
+                }
+            }
+        }
+        if frames.is_empty() {
+            return Err("ffmpeg could not extract any frames from this video".into());
+        }
+        Ok(())
+    })();
+
+    let _ = std::fs::remove_dir_all(&tmp);
+    res?;
+    Ok(VideoFramesResult { duration, width, height, frames })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +327,7 @@ mod tests {
         let d = temp("info");
         std::fs::write(d.join("notes.md"), "# Vios\nservice at 40,000 km").unwrap();
         std::fs::write(d.join("photo.JPG"), [0xFF, 0xD8, 0xFF]).unwrap();
+        std::fs::write(d.join("clip.MP4"), [0x00, 0x00, 0x00, 0x18]).unwrap();
         std::fs::write(d.join("tool.exe"), [0u8, 1, 2]).unwrap();
         std::fs::write(d.join(".env"), "KEY=1").unwrap();
         std::fs::write(d.join("scan.pdf"), "broken").unwrap();
@@ -183,6 +335,7 @@ mod tests {
         assert_eq!((get("notes.md").kind, get("notes.md").error), ("doc", None));
         assert_eq!(get("notes.md").name, "notes.md");
         assert_eq!((get("photo.JPG").kind, get("photo.JPG").error), ("image", None));
+        assert_eq!((get("clip.MP4").kind, get("clip.MP4").error), ("video", None));
         assert_eq!(get("tool.exe").error, Some("binary"));
         assert_eq!(get(".env").error, Some("secret"));
         assert_eq!(get("missing.txt").error, Some("missing"));

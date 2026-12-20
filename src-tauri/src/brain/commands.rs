@@ -110,6 +110,7 @@ pub async fn chat_send(
     reply_to: Option<super::reply_to::Quote>,
     month_start: Option<i64>,
     watch_screen: Option<bool>,
+    video_note: Option<String>,
 ) -> Result<ReplyDto, BrainError> {
     let images = images.unwrap_or_default();
     if images.len() > MAX_IMAGES {
@@ -165,7 +166,13 @@ pub async fn chat_send(
         } else {
             ""
         };
-        let mut turn = Msg::new(Role::User, prompt::user_turn(&quoted, &local_time, &apps) + &attached + screen_note);
+        let video_ctx = video_note
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("\n\n{s}"))
+            .unwrap_or_default();
+        let mut turn = Msg::new(Role::User, prompt::user_turn(&quoted, &local_time, &apps) + &attached + screen_note + &video_ctx);
         turn.images = images.clone();
         if let Some(shot) = screen_shot {
             turn.images.push(shot);
@@ -634,8 +641,8 @@ fn save_chat_checkpoint(
 }
 
 const STOPPED: &str = "⏹ ຢຸດແລ້ວ";
-/// Pictures per message.
-const MAX_IMAGES: usize = 12;
+/// Pictures per message (includes keyframes extracted from attached videos).
+const MAX_IMAGES: usize = 16;
 const NO_TOOLS: &str = "model ນີ້ໃຊ້ tool ບໍ່ໄດ້ ເລີຍລົມຢ່າງດຽວ (ລອງ qwen3 ຫຼື llama3.2 ຖ້າຢາກໃຫ້ລາວເຮັດວຽກໃຫ້)";
 const TOO_MANY_STEPS: &str = "ຢຸດໄວ້ກ່ອນ: ເກີນ 10 ຂັ້ນຕໍ່ຄຳສັ່ງ";
 

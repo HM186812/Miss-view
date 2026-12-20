@@ -302,6 +302,70 @@
   color: var(--c-text);
 }
 
+/* Videos waiting to be sent: thumbnail, name, duration/frame count, remove. */
+.chat-videos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chat-videos li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 4px 6px 4px 4px;
+  background: var(--c-surface);
+  border: 1px solid var(--c-line-strong);
+  border-radius: 8px;
+  box-sizing: border-box;
+  color: var(--c-text);
+  font-size: 12px;
+}
+.chat-video-thumb {
+  flex: none;
+  width: 44px;
+  height: 30px;
+  object-fit: cover;
+  border-radius: 5px;
+  border: 1px solid var(--c-line-strong);
+}
+.chat-video-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.chat-video-name {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-video-sub {
+  font-size: 10px;
+  color: var(--c-silver);
+}
+.chat-videos button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--c-silver);
+  cursor: pointer;
+}
+.chat-videos button:hover {
+  background: var(--c-raise);
+  color: var(--c-text);
+}
+
 /* "Replying to: …" above the input box, while a reply is being written. */
 .chat-replying {
   display: flex;

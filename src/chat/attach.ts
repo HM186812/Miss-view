@@ -4,7 +4,7 @@
 export interface AttachInfo {
   path: string;
   name: string;
-  kind: "image" | "doc";
+  kind: "image" | "video" | "doc";
   error: "secret" | "missing" | "folder" | "big" | "binary" | "unreadable" | null;
   detail: string | null;
 }
@@ -31,7 +31,7 @@ export function attachError(info: AttachInfo): string {
     case "big":
       return `${n} ໃຫຍ່ເກີນໄປ`;
     case "binary":
-      return `${n} ອ່ານບໍ່ໄດ້: ຮັບແຕ່ຮູບ, ໄຟລ໌ຂໍ້ຄວາມ, PDF, Word, Excel ແລະ PowerPoint`;
+      return `${n} ອ່ານບໍ່ໄດ້: ຮັບແຕ່ຮູບ, ວິດີໂອ, ໄຟລ໌ຂໍ້ຄວາມ, PDF, Word, Excel ແລະ PowerPoint`;
     case "unreadable":
       return info.detail?.includes("no text")
         ? `${n} ບໍ່ມີຂໍ້ຄວາມໃຫ້ອ່ານ (ອາດເປັນຮູບສະແກນ)`
@@ -68,13 +68,15 @@ export function base64Blob(base64: string, type: string): Blob {
 }
 
 /** Words to send when only files were given (the model needs a message). */
-export function defaultText(pics: number, docs: number): string {
+export function defaultText(pics: number, docs: number, videos = 0): string {
+  if (videos && (docs || pics)) return "ເບິ່ງວິດີໂອ ແລະ ໄຟລ໌ທີ່ແນບມານີ້ແດ່";
+  if (videos) return videos > 1 ? "ເບິ່ງ ແລະ ວິເຄາະວິດີໂອເຫຼົ່ານີ້ແດ່" : "ເບິ່ງ ແລະ ວິເຄາະວິດີໂອນີ້ແດ່";
   if (docs && pics) return "ເບິ່ງຮູບ ແລະ ໄຟລ໌ນີ້ແດ່";
   if (docs) return docs > 1 ? "ອ່ານໄຟລ໌ເຫຼົ່ານີ້ແດ່" : "ອ່ານໄຟລ໌ນີ້ແດ່";
   return "ເບິ່ງຮູບນີ້ແດ່";
 }
 
-/** Words, a picture or a file alone can be sent (submit adds words for the model). */
-export function canSend(typed: string, pics: number, docs: number): boolean {
-  return typed.trim().length > 0 || pics > 0 || docs > 0;
+/** Words, a picture, a video or a file alone can be sent (submit adds words for the model). */
+export function canSend(typed: string, pics: number, docs: number, videos = 0): boolean {
+  return typed.trim().length > 0 || pics > 0 || docs > 0 || videos > 0;
 }
