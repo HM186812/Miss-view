@@ -366,10 +366,19 @@ pub(super) async fn execute_job(
     };
     let cp_id = crate::brain::checkpoint::job_checkpoint_id(id);
     io.checkpoint(job.start_round, job.resume_feedback.as_ref().map(|(d, _)| d.as_str()), job.resume_feedback.as_ref().map(|(_, p)| p.as_slice()).unwrap_or(&[]));
-    let brief = match &job.project {
+    let mut brief = match &job.project {
         Some(p) => format!("{}\n\nProject folder: {}", job.brief, crate::tools::project::display(p)),
         None => job.brief.clone(),
     };
+    // Inject relevant distilled Playbooks from past Reflexion runs (SQLite FTS5).
+    {
+        let brain = app.state::<BrainState>();
+        let mem = brain.mem();
+        let query = format!("{} {}", job.title, job.brief);
+        if let Ok(pbs) = mem.relevant_playbooks(&meta.agent_id, &query, 5) {
+            brief.push_str(&crate::brain::evolution::format_playbooks(&pbs));
+        }
+    }
     let tool_rounds = if agent == Agent::Test || meta.tools_mode == ToolsMode::Balanced {
         16
     } else {
@@ -393,8 +402,27 @@ pub(super) async fn execute_job(
     .await
     {
         Err(JobError::Cancelled) => Stage::Cancelled,
-        Err(JobError::Brain(e)) => Stage::Failed { why: e.to_string(), error: Some(e) },
+        Err(JobError::Brain(e)) => {
+            let brain = app.state::<BrainState>();
+            let mem = brain.mem();
+            let _ = mem.record_job_evolution(&meta.agent_id, &job.title, &job.brief, false, 0, &[], &[]);
+            Stage::Failed { why: e.to_string(), error: Some(e) }
+        }
         Ok(outcome) => {
+            // Record eval telemetry & zero-waste Reflexion playbooks in memory.db.
+            {
+                let brain = app.state::<BrainState>();
+                let mem = brain.mem();
+                let _ = mem.record_job_evolution(
+                    &meta.agent_id,
+                    &job.title,
+                    &job.brief,
+                    outcome.problems_left.is_empty(),
+                    outcome.fixes,
+                    &outcome.problems_found,
+                    &outcome.problems_left,
+                );
+            }
             final_draft = Some(outcome.draft.clone());
             if !meta.save_output {
                 Stage::Done { path: String::new(), problems: outcome.problems_left.len() }

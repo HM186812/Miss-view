@@ -74,6 +74,10 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
             s(input, "aspect_ratio"),
         )?),
         "project_files" | "project_read" | "run_check" | "probe_url" => Err("this tool is only for the team's tester".into()),
+        "search_web" => text(super::web::search(
+            s(input, "query"),
+            input.get("max_results").and_then(Value::as_u64).unwrap_or(6) as usize,
+        )?),
         "fetch_url" => text(super::web::fetch(s(input, "url"))?),
         "dispatch_agent" => text(crate::brain::agents::dispatch(ctx.app, input)?),
         "run_team_workflow" => text(crate::brain::agents::workflow::start_from_tool(ctx.app, input)?),
@@ -142,18 +146,29 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
             s(input, "instructions"),
             input.get("replace").and_then(Value::as_bool).unwrap_or(false),
         )?),
-        "create_agent" => text(crate::brain::agents::custom::create_from_tool(
-            ctx.app,
-            s(input, "id"),
-            s(input, "label"),
-            s(input, "role"),
-            s(input, "craft"),
-            s(input, "default_section"),
-            s(input, "provider"),
-            s(input, "base_url"),
-            s(input, "model"),
-            s(input, "tools_mode"),
-        )?),
+        "create_agent" => {
+            let str_list = |key: &str| -> Vec<String> {
+                input
+                    .get(key)
+                    .and_then(Value::as_array)
+                    .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                    .unwrap_or_default()
+            };
+            text(crate::brain::agents::custom::create_from_tool(
+                ctx.app,
+                s(input, "id"),
+                s(input, "label"),
+                s(input, "role"),
+                s(input, "craft"),
+                s(input, "default_section"),
+                s(input, "provider"),
+                s(input, "base_url"),
+                s(input, "model"),
+                s(input, "tools_mode"),
+                str_list("quality_gates"),
+                str_list("anti_patterns"),
+            )?)
+        }
         "screenshot" => screenshot(ctx.last_shot, input.get("screen").and_then(Value::as_u64).map(|n| n as usize)),
         "click" => click(input, ctx.last_shot),
         "click_element" => click_element(s(input, "name"), s(input, "window")),

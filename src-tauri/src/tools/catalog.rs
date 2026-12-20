@@ -115,6 +115,22 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "search_web",
+        level: Level::Safe,
+        label: "ຄົ້ນຫາເວັບ",
+        description: "Search the public web for free and return top titles, links and short snippets as data. \
+                      Use this to find current docs, specs, benchmarks or facts, then call fetch_url on a link if you need the full page.",
+        schema: || {
+            obj(
+                json!({
+                    "query": { "type": "string", "description": "Search keywords (English or Lao)" },
+                    "max_results": { "type": "integer", "minimum": 1, "maximum": 10, "description": "Number of results (default 6)" }
+                }),
+                &["query"],
+            )
+        },
+    },
+    Tool {
         name: "fetch_url",
         level: Level::Ask,
         label: "ອ່ານໜ້າເວັບ",
@@ -431,8 +447,9 @@ pub const TOOLS: &[Tool] = &[
         name: "create_agent",
         level: Level::Ask,
         label: "ສ້າງທີມເອເຈັ້ນໃໝ່",
-        description: "Create or update a custom specialist sub-agent in Miss Viwe's team for a recurring type of work \
-                      (e.g. marketing, finance, translator, mechanic). Optionally set a dedicated provider/model and tools_mode ('research' or 'balanced').",
+        description: "Role Factory: create or update a custom specialist sub-agent in Miss Viwe's team when a task belongs to a new domain \
+                      (e.g. marketing, finance, translator, mechanic, ev-diagnostics) not covered by existing specialists. \
+                      Include quality_gates and anti_patterns; validated against Immutable Core guardrails before asking the user to promote it.",
         schema: || {
             obj(
                 json!({
@@ -440,6 +457,8 @@ pub const TOOLS: &[Tool] = &[
                     "label": { "type": "string", "description": "Display label in Lao or English, e.g. 'ທີມການຕະຫຼາດ'" },
                     "role": { "type": "string", "description": "Short role description, e.g. 'digital marketing and Lao copywriting specialist'" },
                     "craft": { "type": "string", "description": "Detailed instructions, style and quality standards for this specialist" },
+                    "quality_gates": { "type": "array", "items": { "type": "string" }, "description": "Concrete quality checks this role must satisfy before finishing" },
+                    "anti_patterns": { "type": "array", "items": { "type": "string" }, "description": "Common mistakes or anti-patterns this role must strictly avoid" },
                     "default_section": section_schema(),
                     "provider": { "type": "string", "description": "Optional provider id (e.g. claude-cli, codex-cli, antigravity, openai, gemini, ollama)" },
                     "base_url": { "type": "string", "description": "Optional base_url (auto-filled for standard providers)" },

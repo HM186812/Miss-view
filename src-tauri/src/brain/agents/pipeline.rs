@@ -50,6 +50,8 @@ pub struct Outcome {
     pub draft: String,
     /// What the checks still found after the last fix (empty = passed).
     pub problems_left: Vec<String>,
+    /// All unique problems caught by verify/agent-devil across rounds (for Reflexion playbooks).
+    pub problems_found: Vec<String>,
     /// How many times it went back to be fixed.
     pub fixes: usize,
 }
@@ -108,6 +110,7 @@ pub async fn produce_multi(
 ) -> Result<Outcome, JobError> {
     let mut feedback = initial_feedback;
     let mut round = start_round.min(MAX_FIXES);
+    let mut problems_found: Vec<String> = Vec::new();
     loop {
         let draft = match &feedback {
             Some((existing, probs)) if probs.is_empty() && !existing.is_empty() => existing.clone(),
@@ -123,8 +126,18 @@ pub async fn produce_multi(
         let verdict = review(reviewer, agent_id, agent_role, brief, &draft, io).await?;
         let pass = verdict.pass && problems.is_empty();
         problems.extend(verdict.problems);
+        for p in &problems {
+            if !problems_found.iter().any(|x| x.eq_ignore_ascii_case(p)) {
+                problems_found.push(p.clone());
+            }
+        }
         if pass || round == MAX_FIXES {
-            return Ok(Outcome { draft, problems_left: if pass { Vec::new() } else { problems }, fixes: round });
+            return Ok(Outcome {
+                draft,
+                problems_left: if pass { Vec::new() } else { problems },
+                problems_found,
+                fixes: round,
+            });
         }
         round += 1;
         io.checkpoint(round, Some(&draft), &problems);

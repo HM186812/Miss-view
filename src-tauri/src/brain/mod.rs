@@ -18,6 +18,7 @@ pub mod cli_images;
 pub mod commands;
 pub mod compact;
 pub mod errors;
+pub mod evolution;
 pub mod gemini;
 pub mod filter;
 pub mod memory;

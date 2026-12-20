@@ -55,9 +55,71 @@ export interface CustomAgent {
   default_section: "cars" | "creative" | "notes" | "documents";
   brain?: BrainOverride | null;
   tools_mode?: ToolsMode;
+  quality_gates?: string[];
+  anti_patterns?: string[];
 }
 
-export type Section = "onboarding" | "brain" | "voice" | "character" | "memory" | "tools" | "team" | "skills" | "news" | "usage" | "general";
+export interface Playbook {
+  id: number;
+  agent_id: string;
+  kind: "do" | "dont";
+  rule: string;
+  source_title: string;
+  hits: number;
+  enabled: boolean;
+  updated_at: number;
+}
+
+export interface RoleStat {
+  agent_id: string;
+  total_runs: number;
+  passed_runs: number;
+  success_rate: number;
+  avg_fixes: number;
+  last_run_ts: number;
+  needs_attention: boolean;
+}
+
+export interface EvalRun {
+  id: number;
+  ts: number;
+  agent_id: string;
+  title: string;
+  passed: boolean;
+  fixes: number;
+  problems_found: string[];
+  problems_left: string[];
+}
+
+export interface Episode {
+  id: number;
+  ts: number;
+  agent_id: string;
+  title: string;
+  outcome: string;
+  lessons: string;
+}
+
+export interface AuditView {
+  stats: RoleStat[];
+  playbooks: Playbook[];
+  recent_evals: EvalRun[];
+  episodes: Episode[];
+}
+
+export type Section =
+  | "onboarding"
+  | "brain"
+  | "voice"
+  | "character"
+  | "memory"
+  | "tools"
+  | "team"
+  | "audit"
+  | "skills"
+  | "news"
+  | "usage"
+  | "general";
 
 export const appSettings = {
   appearance: () => invoke<Appearance>("appearance_get"),
@@ -76,6 +138,12 @@ export const appSettings = {
   teamConfigGet: () => invoke<TeamConfig>("team_config_get"),
   teamConfigSave: (config: TeamConfig) => invoke<TeamConfig>("team_config_save", { config }),
   teamProvidersStatus: () => invoke<ProviderStatus[]>("team_providers_status"),
+  evolutionAudit: () => invoke<AuditView>("evolution_audit"),
+  evolutionPlaybookAdd: (agentId: string, kind: "do" | "dont", rule: string) =>
+    invoke<AuditView>("evolution_playbook_add", { agentId, kind, rule }),
+  evolutionPlaybookToggle: (id: number, enabled: boolean) =>
+    invoke<AuditView>("evolution_playbook_toggle", { id, enabled }),
+  evolutionPlaybookDelete: (id: number) => invoke<AuditView>("evolution_playbook_delete", { id }),
 };
 
 /** Which window this page is running in. */

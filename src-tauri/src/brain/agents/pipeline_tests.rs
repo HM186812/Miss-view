@@ -91,7 +91,10 @@ async fn a_draft_sent_back_once_is_fixed_and_passes_body() {
     ]);
     let io = FakeIo::default();
     let out = produce(&brain, Agent::Creative, "ພล็อតໜັງສັ້ນເລື່ອງລົດ", &specs(), &io).await.unwrap();
-    assert_eq!(out, Outcome { draft: DRAFT2.into(), problems_left: vec![], fixes: 1 });
+    assert_eq!(out.draft, DRAFT2);
+    assert!(out.problems_left.is_empty());
+    assert_eq!(out.fixes, 1);
+    assert!(!out.problems_found.is_empty(), "caught problems are recorded for Reflexion");
     assert_eq!(
         *io.stages.lock().unwrap(),
         [Stage::Working { round: 0 }, Stage::Reviewing { round: 0 }, Stage::Working { round: 1 }, Stage::Reviewing { round: 1 }]

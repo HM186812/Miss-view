@@ -79,6 +79,7 @@ impl Memory {
         super::chats::migrate(&db)?;
         super::checkpoint::migrate(&db)?;
         super::patterns::migrate(&db)?;
+        super::evolution::migrate(&db)?;
         Ok(Self { db, memories_path: dir.join("memories.md"), backup_dir: None })
     }
 
@@ -130,6 +131,7 @@ impl Memory {
         super::chats::migrate(&db).unwrap();
         super::checkpoint::migrate(&db).unwrap();
         super::patterns::migrate(&db).unwrap();
+        super::evolution::migrate(&db).unwrap();
         Self { db, memories_path: dir.join("memories.md"), backup_dir: None }
     }
 

@@ -8,6 +8,7 @@ import { GeneralPanel } from "./GeneralPanel";
 import { UsagePanel } from "./UsagePanel";
 import { SkillsPanel } from "./SkillsPanel";
 import { TeamPanel } from "./TeamPanel";
+import { AuditPanel } from "./AuditPanel";
 import { NewsPanel } from "./NewsPanel";
 import { MemoryPanel } from "./MemoryPanel";
 import { Onboarding } from "./Onboarding";
@@ -28,6 +29,7 @@ const NAV: { id: Exclude<Section, "onboarding">; label: string; icon: IconName }
   { id: "memory", label: "ຄວາມຈຳ", icon: "memory" },
   { id: "tools", label: "ສິດ", icon: "shield" },
   { id: "team", label: "ທີມ AI", icon: "person" },
+  { id: "audit", label: "Audit", icon: "gauge" },
   { id: "skills", label: "Skills", icon: "book" },
   { id: "news", label: "ຂ່າວ", icon: "news" },
   { id: "usage", label: "ການໃຊ້ງານ", icon: "gauge" },
@@ -94,6 +96,7 @@ export function SettingsApp() {
         {section === "character" && <CharacterPanel />}
         {section === "tools" && <ToolsPanel />}
         {section === "team" && <TeamPanel />}
+        {section === "audit" && <AuditPanel />}
         {section === "usage" && <UsagePanel />}
         {section === "skills" && <SkillsPanel />}
         {section === "news" && <NewsPanel />}

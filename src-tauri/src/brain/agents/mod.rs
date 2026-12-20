@@ -18,7 +18,7 @@ pub use run::{cancel_all, dispatch, jobs_text, AgentState};
 
 /// Tools the team may use: reading only. The user's own settings for each
 /// still apply (off stays off, "ask" asks).
-pub const TEAM_TOOLS: &[&str] = &["get_news", "fetch_url", "list_notes", "read_note", "search_notes"];
+pub const TEAM_TOOLS: &[&str] = &["get_news", "search_web", "fetch_url", "list_notes", "read_note", "search_notes"];
 
 /// How agent-test works and writes its report.
 const TEST_CRAFT: &str = "Test the project in the brief like a careful QA engineer, then report what is broken.\n\
@@ -110,7 +110,7 @@ impl Agent {
             Agent::Creative => "Think up a fresh idea first, then build it with care: for a screenplay, a logline, characters with wants and flaws, \
                 then an outline by acts or scenes; for a novel or song, a voice that fits and lines that read well aloud. \
                 Write Lao that sounds natural, not translated.",
-            Agent::Research => "Look things up with your tools before writing: get_news for headlines, fetch_url to read an article or page, \
+            Agent::Research => "Look things up with your tools before writing: search_web to find sources on any topic, get_news for headlines, fetch_url to read an article or page, \
                 search_notes for what the user already saved. Say where each fact comes from (with the link) and how recent it is; \
                 say plainly when something could not be checked. Never invent sources.",
             Agent::Test => TEST_CRAFT,
@@ -316,7 +316,7 @@ mod tests {
 
     #[test]
     fn open_critic_notes_go_under_the_work() {
-        let clean = pipeline::Outcome { draft: "# ເລື່ອງ\n\nເນື້ອຫາ".into(), problems_left: vec![], fixes: 0 };
+        let clean = pipeline::Outcome { draft: "# ເລື່ອງ\n\nເນື້ອຫາ".into(), problems_left: vec![], problems_found: vec![], fixes: 0 };
         let n = note_content(Agent::Creative, &clean);
         assert!(n.starts_with("ເນື້ອຫາ") && !n.contains("ຂໍ້ສັງເກດ") && n.contains("agent-creative"), "{n}");
         let open = pipeline::Outcome { problems_left: vec!["ຈຸດຈົບອ່ອນ".into()], fixes: 2, ..clean };

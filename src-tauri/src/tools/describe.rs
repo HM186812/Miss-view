@@ -9,6 +9,7 @@ pub fn describe(name: &str, input: &Value) -> String {
     let detail = match name {
         "open_website" => s("url"),
         "search_youtube" => s("query"),
+        "search_web" => s("query"),
         "fetch_url" => s("url"),
         "probe_url" => format!("{} {}", if s("method").is_empty() { "GET".to_string() } else { s("method") }, s("url")),
         "run_check" => s("command"),
