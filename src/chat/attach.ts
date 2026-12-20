@@ -4,15 +4,16 @@
 export interface AttachInfo {
   path: string;
   name: string;
-  kind: "image" | "video" | "doc";
+  kind: "image" | "video" | "folder" | "doc";
   error: "secret" | "missing" | "folder" | "big" | "binary" | "unreadable" | null;
   detail: string | null;
 }
 
-/** A document waiting to be sent: its text is read when the message goes. */
+/** A document or folder waiting to be sent: documents send text, folders send a filtered tree. */
 export interface AttachedDoc {
   path: string;
   name: string;
+  isFolder?: boolean;
 }
 
 export const MAX_PICS = 12;
@@ -67,10 +68,11 @@ export function base64Blob(base64: string, type: string): Blob {
   return new Blob([bytes], { type });
 }
 
-/** Words to send when only files were given (the model needs a message). */
-export function defaultText(pics: number, docs: number, videos = 0): string {
+/** Words to send when only files/folders were given (the model needs a message). */
+export function defaultText(pics: number, docs: number, videos = 0, folders = 0): string {
   if (videos && (docs || pics)) return "ເບິ່ງວິດີໂອ ແລະ ໄຟລ໌ທີ່ແນບມານີ້ແດ່";
   if (videos) return videos > 1 ? "ເບິ່ງ ແລະ ວິເຄາະວິດີໂອເຫຼົ່ານີ້ແດ່" : "ເບິ່ງ ແລະ ວິເຄາະວິດີໂອນີ້ແດ່";
+  if (folders && folders === docs && !pics) return folders > 1 ? "ເບິ່ງໂຄງສ້າງໂຟນເດີເຫຼົ່ານີ້ແດ່" : "ເບິ່ງໂຄງສ້າງໂຟນເດີນີ້ແດ່";
   if (docs && pics) return "ເບິ່ງຮູບ ແລະ ໄຟລ໌ນີ້ແດ່";
   if (docs) return docs > 1 ? "ອ່ານໄຟລ໌ເຫຼົ່ານີ້ແດ່" : "ອ່ານໄຟລ໌ນີ້ແດ່";
   return "ເບິ່ງຮູບນີ້ແດ່";

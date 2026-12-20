@@ -97,13 +97,15 @@ export function useAttachments(say: (text: string) => void) {
         problems.push(`ເປີດຮູບ ${i.name} ບໍ່ໄດ້`);
       }
     }
-    const fresh = infos.filter((x) => !x.error && x.kind === "doc").map(({ path, name }) => ({ path, name }));
+    const fresh = infos
+      .filter((x) => !x.error && (x.kind === "doc" || x.kind === "folder"))
+      .map(({ path, name, kind }) => ({ path, name, isFolder: kind === "folder" }));
     if (fresh.length) {
       // Added to the files there are now, not the ones from before the checks.
       const r = addDocs(now.current.docs, fresh);
       now.current.docs = r.docs;
       setDocs(r.docs);
-      if (r.dropped) problems.push(`ແນບໄຟລ໌ໄດ້ເທື່ອລະ ${r.docs.length} ໄຟລ໌`);
+      if (r.dropped) problems.push(`ແນບໄຟລ໌/ໂຟນເດີໄດ້ເທື່ອລະ ${r.docs.length} ລາຍການ`);
     }
     const videoInfos = infos.filter((x) => !x.error && x.kind === "video");
     const addedVideos: AttachedVideo[] = [];
@@ -155,6 +157,14 @@ export function useAttachments(say: (text: string) => void) {
     }
   }
 
+  async function pickFolder() {
+    try {
+      await addPaths(await brain.attachPickFolder());
+    } catch (err) {
+      say(String(err));
+    }
+  }
+
   // Files dropped on the window (Tauri hands over their paths).
   const latest = useRef(addPaths);
   latest.current = addPaths;
@@ -178,5 +188,5 @@ export function useAttachments(say: (text: string) => void) {
     setVideos([]);
   }
 
-  return { pics, setPics, docs, setDocs, videos, setVideos, dragging, addPictures, addVideoBlobs, pick, clear };
+  return { pics, setPics, docs, setDocs, videos, setVideos, dragging, addPictures, addVideoBlobs, pick, pickFolder, clear };
 }

@@ -277,6 +277,12 @@
   font-weight: 600;
   letter-spacing: 0.04em;
 }
+.chat-doc-badge.folder {
+  display: inline-grid;
+  place-items: center;
+  padding: 3px 4px;
+  color: var(--c-accent, #7ce85c);
+}
 .chat-doc-name {
   min-width: 0;
   max-width: 200px;

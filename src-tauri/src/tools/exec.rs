@@ -94,6 +94,8 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
         "adjust_viwe" => text(super::self_adapt::adjust_viwe(ctx.app, input)?),
         "diagnose_viwe" => text(super::self_adapt::diagnose_viwe(ctx.app)?),
         "propose_self_fix" => text(super::self_adapt::propose_self_fix(ctx.app, input)?),
+        "git_commit_push" => text(super::self_adapt::git_commit_push(input)?),
+        "release_version" => text(super::self_adapt::release_version(input)?),
         "get_news" => {
             let max = input.get("max").and_then(Value::as_u64).map(|n| n as usize);
             text(crate::news::get_news(ctx.app, s(input, "topic"), s(input, "query"), max)?)

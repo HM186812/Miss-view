@@ -392,6 +392,8 @@ export const brain = {
     }),
   /** Pick pictures, videos and documents to attach (paths; empty if cancelled). */
   attachPick: () => invoke<string[]>("attach_pick"),
+  /** Pick one or more folders to attach as project/directory context. */
+  attachPickFolder: () => invoke<string[]>("attach_pick_folder"),
   /** Check files before they are shown attached. */
   attachInfo: (paths: string[]) => invoke<AttachInfo[]>("attach_info", { paths }),
   /** A picture file's bytes. */

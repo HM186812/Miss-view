@@ -185,6 +185,39 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "git_commit_push",
+        level: Level::Ask,
+        label: "Commit / Push ຂຶ້ນ GitHub",
+        description: "Stage all changes, create a git commit with a clear message, and optionally push to remote (only when the user explicitly asks). Always asks approval first.",
+        schema: || {
+            obj(
+                json!({
+                    "message": { "type": "string", "description": "Commit message (e.g. 'feat(chat): add folder attachment')" },
+                    "push": { "type": "boolean", "description": "true to also git push after committing (default false)" },
+                    "project": { "type": "string", "description": "Optional full path to the git repo (defaults to Miss Viwe's own repo)" }
+                }),
+                &["message"],
+            )
+        },
+    },
+    Tool {
+        name: "release_version",
+        level: Level::Ask,
+        label: "ອອກລຸ້ນໃໝ່ (Release)",
+        description: "Build, sign, and publish a new Miss Viwe release via scripts/release.mjs <x.y.z> (bumps version, creates signed installer + latest.json on GitHub Release, and commits/pushes the version bump). Always asks approval first.",
+        schema: || {
+            obj(
+                json!({
+                    "version": { "type": "string", "description": "New semantic version x.y.z, e.g. '0.2.19'" },
+                    "notes": { "type": "string", "description": "Short release notes describing what changed" },
+                    "commit_and_push": { "type": "boolean", "description": "Commit and push the version bump after publishing (default true)" },
+                    "project": { "type": "string", "description": "Optional full path to the Miss_View repo (auto-detected if omitted)" }
+                }),
+                &["version"],
+            )
+        },
+    },
+    Tool {
         name: "media_control",
         level: Level::Safe,
         label: "ຫຼິ້ນ/ຢຸດເພງ",

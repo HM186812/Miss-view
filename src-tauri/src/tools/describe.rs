@@ -14,6 +14,11 @@ pub fn describe(name: &str, input: &Value) -> String {
         "adjust_viwe" => "ປັບຕັ້ງຄ່າໜ້າຈໍ/ເພງ/ສຽງ".into(),
         "diagnose_viwe" => "ກວດສະຖານະລະບົບ Miss Viwe".into(),
         "propose_self_fix" => format!("{} — {}", s("area"), s("issue")),
+        "git_commit_push" => {
+            let push = input.get("push").and_then(Value::as_bool) == Some(true);
+            format!("{}{}", s("message"), if push { " (+ push)" } else { "" })
+        }
+        "release_version" => format!("v{} — {}", s("version"), s("notes")),
         "probe_url" => format!("{} {}", if s("method").is_empty() { "GET".to_string() } else { s("method") }, s("url")),
         "run_check" => s("command"),
         "project_files" | "project_read" => s("path"),

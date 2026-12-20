@@ -76,10 +76,16 @@ export function Outgoing({
         </ul>
       )}
       {docs.length > 0 && (
-        <ul className="chat-docs" aria-label="ໄຟລ໌ທີ່ຈະສົ່ງ">
+        <ul className="chat-docs" aria-label="ໄຟລ໌ ແລະ ໂຟນເດີທີ່ຈະສົ່ງ">
           {docs.map((d) => (
             <li key={d.path} title={d.path}>
-              <span className="chat-doc-badge">{docBadge(d.name)}</span>
+              {d.isFolder ? (
+                <span className="chat-doc-badge folder" aria-hidden>
+                  <Glyph name="folder" size={12} />
+                </span>
+              ) : (
+                <span className="chat-doc-badge">{docBadge(d.name)}</span>
+              )}
               <span className="chat-doc-name">{d.name}</span>
               <button type="button" onClick={() => onRemoveDoc(d.path)} aria-label={`ເອົາ ${d.name} ອອກ`}>
                 <Glyph name="close" size={12} />
@@ -88,7 +94,7 @@ export function Outgoing({
           ))}
         </ul>
       )}
-      {dragging && <div className="chat-drop">ປ່ອຍໄຟລ໌, ຮູບ ຫຼື ວິດີໂອໃສ່ນີ້ ເພື່ອສົ່ງໃຫ້ Viwe</div>}
+      {dragging && <div className="chat-drop">ປ່ອຍໄຟລ໌, ໂຟນເດີ, ຮູບ ຫຼື ວິດີໂອໃສ່ນີ້ ເພື່ອສົ່ງໃຫ້ Viwe</div>}
     </>
   );
 }

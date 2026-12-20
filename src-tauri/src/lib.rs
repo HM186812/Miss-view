@@ -113,6 +113,7 @@ pub fn run() {
             media::media_seek,
             brain_cmd::chat_send,
             brain::attach::attach_pick,
+            brain::attach::attach_pick_folder,
             brain::attach::attach_info,
             brain::attach::attach_image,
             brain::attach::attach_video,

@@ -33,6 +33,7 @@ describe("helpers", () => {
     expect(defaultText(2, 3)).toContain("ໄຟລ໌");
     expect(defaultText(0, 0, 1)).toContain("ວິດີໂອ");
     expect(defaultText(0, 1, 1)).toContain("ວິດີໂອ");
+    expect(defaultText(0, 1, 0, 1)).toContain("ໂຟນເດີ");
     const b = base64Blob("aGk=", "image/png");
     expect(b.type).toBe("image/png");
     expect(new Uint8Array(await b.arrayBuffer())).toEqual(new Uint8Array([104, 105]));

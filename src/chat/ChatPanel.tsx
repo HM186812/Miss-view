@@ -441,7 +441,8 @@ export function ChatPanel(props: Props) {
     const typed = input.trim();
     if (!typed && !pics.length && !docs.length && !videos.length) return;
     // A picture, video or file alone still needs words for the model.
-    const text = typed || defaultText(pics.length, docs.length, videos.length);
+    const folderCount = docs.filter((d) => d.isFolder).length;
+    const text = typed || defaultText(pics.length, docs.length, videos.length, folderCount);
     const images = pics;
     const files = docs;
     const vids = videos;
@@ -627,13 +628,15 @@ export function ChatPanel(props: Props) {
           placeholder={
             videos.length
               ? "ຖາມກ່ຽວກັບວິດີໂອ…"
-              : docs.length
-                ? "ຖາມກ່ຽວກັບໄຟລ໌…"
-                : pics.length
-                  ? "ຖາມກ່ຽວກັບຮູບ…"
-                  : busy
-                    ? "ພິມຕໍ່ໄດ້ເລີຍ, ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ…"
-                    : "ລົມກັບ Miss Viwe…"
+              : docs.some((d) => d.isFolder)
+                ? "ຖາມກ່ຽວກັບໂຟນເດີ / ໂປຣເຈັກ…"
+                : docs.length
+                  ? "ຖາມກ່ຽວກັບໄຟລ໌…"
+                  : pics.length
+                    ? "ຖາມກ່ຽວກັບຮູບ…"
+                    : busy
+                      ? "ພິມຕໍ່ໄດ້ເລີຍ, ສົ່ງເອງເມື່ອນາງຕອບແລ້ວ…"
+                      : "ລົມກັບ Miss Viwe…"
           }
         />
         <div className="chat-tools">
@@ -657,6 +660,16 @@ export function ChatPanel(props: Props) {
             title="ແນບຮູບ, ວິດີໂອ (MP4, WebM, MOV…) ຫຼື ເອກະສານ: PDF, Word, Excel, PowerPoint, ໄຟລ໌ຂໍ້ຄວາມ (ລາກມາວາງ ຫຼື ວາງດ້ວຍ Ctrl+V ກໍໄດ້)"
           >
             <Glyph name="attach" />
+          </button>
+          <button
+            type="button"
+            className="chat-btn"
+            disabled={docs.length >= MAX_DOCS}
+            onClick={() => attach.pickFolder()}
+            aria-label="ແນບໂຟນເດີ"
+            title="ແນບໂຟນເດີ / ໂປຣເຈັກ (ສົ່ງສະເພາະໂຄງສ້າງໂຟນເດີ ຫຼື ລາກໂຟນເດີມາວາງກໍໄດ້)"
+          >
+            <Glyph name="folder" />
           </button>
           <button
             type="button"

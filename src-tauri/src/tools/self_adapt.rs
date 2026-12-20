@@ -213,6 +213,127 @@ pub fn propose_self_fix(app: &AppHandle, input: &Value) -> Result<String, String
     workflow::start_from_tool(app, &wf_input)
 }
 
+fn hidden_cmd(program: &str) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+fn resolve_repo(input: &Value) -> Result<PathBuf, String> {
+    let raw = input.get("project").and_then(Value::as_str).unwrap_or("").trim();
+    if !raw.is_empty() {
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
+        return crate::tools::project::check_root(raw, &home);
+    }
+    default_self_repo().ok_or_else(|| "could not locate Miss Viwe repository; pass `project` with the full folder path".into())
+}
+
+pub fn is_valid_semver(v: &str) -> bool {
+    let parts: Vec<&str> = v.trim().split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 5 && p.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn run_capture(program: &str, args: &[&str], cwd: &Path) -> Result<String, String> {
+    let out = hidden_cmd(program)
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .map_err(|e| format!("failed to run {program}: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    if !out.status.success() {
+        let detail = if !stderr.is_empty() { stderr } else { stdout };
+        return Err(format!("{program} {} failed: {}", args.first().copied().unwrap_or(""), detail));
+    }
+    Ok(if !stdout.is_empty() { stdout } else { stderr })
+}
+
+/// Stage all changes, commit with `message`, and optionally push to remote (always Ask-gated).
+pub fn git_commit_push(input: &Value) -> Result<String, String> {
+    let msg: String = input
+        .get("message")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .chars()
+        .take(200)
+        .collect();
+    if msg.chars().count() < 3 {
+        return Err("commit message must be at least 3 characters".into());
+    }
+    let push = input.get("push").and_then(Value::as_bool).unwrap_or(false);
+    let repo = resolve_repo(input)?;
+
+    let status = run_capture("git", &["status", "--short"], &repo)?;
+    if status.is_empty() {
+        if push {
+            let pushed = run_capture("git", &["push"], &repo)?;
+            return Ok(format!("Working tree was already clean. Pushed existing commits:\n{pushed}"));
+        }
+        return Ok("Nothing to commit (working tree is clean).".into());
+    }
+
+    run_capture("git", &["add", "-A"], &repo)?;
+    let commit_out = run_capture("git", &["commit", "-m", &msg], &repo)?;
+    if push {
+        let push_out = run_capture("git", &["push"], &repo)?;
+        Ok(format!("Committed and pushed in {}:\n{commit_out}\n{push_out}", repo.display()))
+    } else {
+        Ok(format!("Committed in {} (not pushed yet):\n{commit_out}", repo.display()))
+    }
+}
+
+/// Run `scripts/release.mjs <version> <notes>` to bump, build, sign, and publish a new release,
+/// then optionally commit & push the version bump (always Ask-gated).
+pub fn release_version(input: &Value) -> Result<String, String> {
+    let version = input.get("version").and_then(Value::as_str).unwrap_or("").trim();
+    if !is_valid_semver(version) {
+        return Err("version must be x.y.z (e.g. 0.2.19)".into());
+    }
+    let notes: String = input
+        .get("notes")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .replace(['\r', '\n'], " ")
+        .trim()
+        .chars()
+        .take(400)
+        .collect();
+    let commit_and_push = input.get("commit_and_push").and_then(Value::as_bool).unwrap_or(true);
+    let repo = resolve_repo(input)?;
+    let script = repo.join("scripts").join("release.mjs");
+    if !script.is_file() {
+        return Err(format!("release script not found at {}", script.display()));
+    }
+
+    let script_str = script.to_string_lossy().into_owned();
+    let release_out = run_capture("node", &[&script_str, version, &notes], &repo)?;
+    let tail: String = release_out
+        .lines()
+        .rev()
+        .take(12)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    if commit_and_push {
+        let bump_msg = format!("release: v{version}");
+        let _ = run_capture("git", &["commit", "-am", &bump_msg], &repo)?;
+        let push_out = run_capture("git", &["push"], &repo)?;
+        Ok(format!("Released v{version} and pushed version bump:\n{tail}\n{push_out}"))
+    } else {
+        Ok(format!("Released v{version} (version bump not committed yet):\n{tail}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,5 +345,15 @@ mod tests {
         assert!(is_immutable_core(Path::new(r"C:\Users\me\Miss_View\src-tauri\src\brain\secrets.rs")));
         assert!(!is_immutable_core(Path::new(r"C:\Users\me\Miss_View\src\media\NowPlaying.tsx")));
         assert!(!is_immutable_core(Path::new(r"C:\Users\me\Miss_View\src\chat\ChatPanel.tsx")));
+    }
+
+    #[test]
+    fn semver_validation_rejects_bad_or_shell_strings() {
+        assert!(is_valid_semver("0.2.19"));
+        assert!(is_valid_semver("1.0.0"));
+        assert!(!is_valid_semver("v0.2.19"));
+        assert!(!is_valid_semver("0.2"));
+        assert!(!is_valid_semver("0.2.19; calc"));
+        assert!(!is_valid_semver(""));
     }
 }
