@@ -48,7 +48,7 @@ impl BrainState {
         self.busy.load(Ordering::SeqCst)
     }
 
-    pub(super) fn mem(&self) -> std::sync::MutexGuard<'_, Memory> {
+    pub(crate) fn mem(&self) -> std::sync::MutexGuard<'_, Memory> {
         self.mem.lock().unwrap_or_else(|p| p.into_inner())
     }
 

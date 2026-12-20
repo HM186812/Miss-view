@@ -37,6 +37,7 @@ pub mod subscription;
 pub mod timing;
 pub mod turn;
 pub mod usage;
+pub mod video_win;
 pub mod wait;
 #[cfg(test)]
 pub(crate) mod tests_e2e;

@@ -22,6 +22,7 @@ mod doc_text;
 mod image_gen;
 mod input;
 pub(crate) mod screen;
+pub mod self_adapt;
 mod uia;
 mod focus;
 mod notes;

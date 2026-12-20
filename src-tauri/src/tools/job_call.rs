@@ -76,6 +76,9 @@ pub async fn run(app: &AppHandle, job: &JobCtx, call: &ToolCall) -> ToolResult {
         return fail(format!("Invalid arguments: {e}."));
     }
     let s = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    if tool.name == "write_file" && super::self_adapt::is_immutable_core(std::path::Path::new(&s("path"))) {
+        return fail("Refusing to modify Miss Viwe's Immutable Core safety file: only the human developer may edit core guardrails.".into());
+    }
     let reading = matches!(tool.name, "project_files" | "project_read");
     let needs_project = reading || tool.name == "run_check";
     let root = match (&job.project, needs_project) {

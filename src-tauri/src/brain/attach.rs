@@ -208,8 +208,10 @@ pub struct VideoFramesResult {
     pub frames: Vec<VideoFrame>,
 }
 
-/// Fallback when WebView2 cannot decode a video container/codec (e.g. MKV/AVI):
-/// uses `ffmpeg`/`ffprobe` if installed on PATH.
+/// Extract keyframes from a local video file:
+/// 1) Native Windows Media Foundation (`Windows.Media.Editing`) — instant for H.264/WMV
+/// 2) `ffmpeg`/`ffprobe` (from PATH, WinGet, or auto-downloaded once into LocalAppData) —
+///    handles HEVC/H.265 (WhatsApp/iPhone), MKV, AVI, VP9, AV1, etc.
 #[tauri::command]
 pub async fn attach_video_frames(path: String, max_frames: Option<usize>) -> Result<VideoFramesResult, String> {
     let p = PathBuf::from(&path);
@@ -217,12 +219,22 @@ pub async fn attach_video_frames(path: String, max_frames: Option<usize>) -> Res
         return Err("not a video that can be opened".into());
     }
     let count = max_frames.unwrap_or(6).clamp(1, 8);
-    tauri::async_runtime::spawn_blocking(move || extract_frames_ffmpeg(&p, count))
+    tauri::async_runtime::spawn_blocking(move || extract_video_frames_blocking(&p, count))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn hidden_cmd(program: &str) -> std::process::Command {
+pub fn extract_video_frames_blocking(p: &Path, count: usize) -> Result<VideoFramesResult, String> {
+    match super::video_win::extract_frames_windows(p, count) {
+        Ok(res) => Ok(res),
+        Err(win_err) => match extract_frames_ffmpeg(p, count) {
+            Ok(res) => Ok(res),
+            Err(ff_err) => Err(format!("win: {win_err} | ffmpeg: {ff_err}")),
+        },
+    }
+}
+
+fn hidden_cmd(program: &Path) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     #[cfg(windows)]
     {
@@ -233,27 +245,122 @@ fn hidden_cmd(program: &str) -> std::process::Command {
     cmd
 }
 
+fn tools_cache_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|d| PathBuf::from(d).join("com.missviwe.app").join("tools"))
+}
+
+fn find_binary(name: &str) -> Option<PathBuf> {
+    let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+    if let Some(cache) = tools_cache_dir() {
+        let p = cache.join(&exe);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let p = dir.join(&exe);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    if cfg!(windows) {
+        let mut extras = Vec::new();
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            extras.push(PathBuf::from(local).join(r"Microsoft\WinGet\Links").join(&exe));
+        }
+        if let Some(home) = std::env::var_os("USERPROFILE") {
+            extras.push(PathBuf::from(home).join(r"scoop\shims").join(&exe));
+        }
+        extras.push(PathBuf::from(r"C:\ffmpeg\bin").join(&exe));
+        for p in extras {
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Download static Windows `ffmpeg.exe` & `ffprobe.exe` once into LocalAppData
+/// so HEVC (H.265 WhatsApp/iPhone), MKV, AVI, etc. work with zero manual setup.
+fn ensure_ffmpeg() -> Result<(PathBuf, Option<PathBuf>), String> {
+    if let Some(ff) = find_binary("ffmpeg") {
+        return Ok((ff, find_binary("ffprobe")));
+    }
+    let dir = tools_cache_dir().ok_or_else(|| "ffmpeg_missing".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("tools dir failed: {e}"))?;
+    let zip_path = dir.join("ffmpeg-essentials.zip.part");
+    let url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+    let bytes = tauri::async_runtime::block_on(async {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(180))
+            .user_agent("MissViwe/0.2")
+            .build()
+            .map_err(|e| e.to_string())?;
+        let resp = client.get(url).send().await.map_err(|e| format!("download ffmpeg failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("download ffmpeg HTTP {}", resp.status().as_u16()));
+        }
+        resp.bytes().await.map_err(|e| format!("read ffmpeg zip failed: {e}"))
+    })?;
+    std::fs::write(&zip_path, &bytes).map_err(|e| format!("write zip failed: {e}"))?;
+    let extract_res = (|| -> Result<(), String> {
+        let f = std::fs::File::open(&zip_path).map_err(|e| e.to_string())?;
+        let mut archive = zip::ZipArchive::new(f).map_err(|e| format!("invalid ffmpeg zip: {e}"))?;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+            let name = entry.name().map_err(|e| e.to_string())?.to_lowercase();
+            let target = if name.ends_with("/bin/ffmpeg.exe") {
+                Some(dir.join("ffmpeg.exe"))
+            } else if name.ends_with("/bin/ffprobe.exe") {
+                Some(dir.join("ffprobe.exe"))
+            } else {
+                None
+            };
+            if let Some(dst) = target {
+                let mut out = std::fs::File::create(&dst).map_err(|e| e.to_string())?;
+                std::io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&zip_path);
+    extract_res?;
+    let ff = dir.join("ffmpeg.exe");
+    if !ff.is_file() {
+        return Err("ffmpeg.exe not found inside archive".into());
+    }
+    let fp = dir.join("ffprobe.exe");
+    Ok((ff, fp.is_file().then_some(fp)))
+}
+
 fn extract_frames_ffmpeg(path: &Path, count: usize) -> Result<VideoFramesResult, String> {
     use base64::Engine;
+    let (ffmpeg, ffprobe) = ensure_ffmpeg()?;
     // Probe duration and dimensions (best-effort; ffmpeg still works without it).
     let (mut duration, mut width, mut height) = (0.0_f64, 0_u32, 0_u32);
-    if let Ok(out) = hidden_cmd("ffprobe")
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json"])
-        .arg(path)
-        .output()
-    {
-        if out.status.success() {
-            if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
-                if let Some(d) = v.pointer("/format/duration").and_then(|x| x.as_str()).and_then(|s| s.parse::<f64>().ok()) {
-                    if d.is_finite() && d > 0.0 {
-                        duration = d;
+    if let Some(fp) = ffprobe {
+        if let Ok(out) = hidden_cmd(&fp)
+            .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json"])
+            .arg(path)
+            .output()
+        {
+            if out.status.success() {
+                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                    if let Some(d) = v.pointer("/format/duration").and_then(|x| x.as_str()).and_then(|s| s.parse::<f64>().ok()) {
+                        if d.is_finite() && d > 0.0 {
+                            duration = d;
+                        }
                     }
-                }
-                if let Some(w) = v.pointer("/streams/0/width").and_then(|x| x.as_u64()) {
-                    width = w as u32;
-                }
-                if let Some(h) = v.pointer("/streams/0/height").and_then(|x| x.as_u64()) {
-                    height = h as u32;
+                    if let Some(w) = v.pointer("/streams/0/width").and_then(|x| x.as_u64()) {
+                        width = w as u32;
+                    }
+                    if let Some(h) = v.pointer("/streams/0/height").and_then(|x| x.as_u64()) {
+                        height = h as u32;
+                    }
                 }
             }
         }
@@ -268,31 +375,21 @@ fn extract_frames_ffmpeg(path: &Path, count: usize) -> Result<VideoFramesResult,
 
     let mut frames = Vec::new();
     let res = (|| -> Result<(), String> {
-        let times: Vec<f64> = if duration > 0.5 {
-            (0..count).map(|i| duration * ((i as f64) + 0.5) / (count as f64)).collect()
-        } else {
-            vec![0.0]
-        };
+        let times = super::video_win::sample_times(duration, count);
         for (idx, t) in times.iter().enumerate() {
             let out_file = tmp.join(format!("frame-{idx}.jpg"));
-            let output = hidden_cmd("ffmpeg")
+            let output = hidden_cmd(&ffmpeg)
                 .args(["-hide_banner", "-loglevel", "error", "-y", "-ss", &format!("{t:.3}"), "-i"])
                 .arg(path)
                 .args(["-frames:v", "1", "-vf", "scale='min(1024,iw)':-2", "-q:v", "4"])
                 .arg(&out_file)
                 .output()
-                .map_err(|e| {
-                    if e.kind() == std::io::ErrorKind::NotFound {
-                        "ffmpeg_missing".to_string()
-                    } else {
-                        format!("ffmpeg failed: {e}")
-                    }
-                })?;
+                .map_err(|e| format!("ffmpeg failed: {e}"))?;
             if output.status.success() {
                 if let Ok(bytes) = std::fs::read(&out_file) {
                     if !bytes.is_empty() {
                         frames.push(VideoFrame {
-                            time: *t,
+                            time: (*t * 100.0).round() / 100.0,
                             media_type: "image/jpeg".into(),
                             base64: base64::engine::general_purpose::STANDARD.encode(bytes),
                         });

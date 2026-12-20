@@ -130,14 +130,15 @@ export async function extractVideoFramesFromBlob(
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
-  video.src = url;
+  video.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
+  document.body.appendChild(video);
   try {
-    if (video.readyState < 1) {
-      await waitEvent(video, "loadedmetadata", "error", LOAD_TIMEOUT_MS);
-    }
-    if (video.readyState < 2) {
-      await waitEvent(video, "loadeddata", "error", LOAD_TIMEOUT_MS);
-    }
+    // Register listener BEFORE setting src/load so fast local blobs never miss the event.
+    const metaReady = waitEvent(video, "loadedmetadata", "error", LOAD_TIMEOUT_MS);
+    video.src = url;
+    video.load();
+    await metaReady;
+
     const vw = video.videoWidth;
     const vh = video.videoHeight;
     if (!vw || !vh) throw new Error("unsupported_codec");
@@ -177,6 +178,7 @@ export async function extractVideoFramesFromBlob(
   } finally {
     video.removeAttribute("src");
     video.load();
+    video.remove();
     URL.revokeObjectURL(url);
   }
 }

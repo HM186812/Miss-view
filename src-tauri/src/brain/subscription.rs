@@ -189,14 +189,21 @@ pub async fn run_cli(run: &Run, on_chunk: &(dyn Fn(String) + Send + Sync)) -> an
     }
     let status = child.wait().await?;
     let stderr = err_task.await.unwrap_or_default();
+    let had_final = final_text.is_some();
     if reply.text.is_empty() {
         if let Some(t) = final_text.filter(|t| !t.trim().is_empty()) {
             on_chunk(t.clone());
             reply.text = t;
         }
     }
-    if let Some(e) = error.filter(|_| reply.text.trim().is_empty()) {
-        return Err(BrainError::AgentCli(agent_cli::classify(cli, &format!("{e} {stderr}"))).into());
+    if let Some(e) = error {
+        if reply.text.trim().is_empty() {
+            return Err(BrainError::AgentCli(agent_cli::classify(cli, &format!("{e} {stderr}"))).into());
+        }
+        // Stream cut off after partial text: mark truncated so half-written tool calls never run.
+        reply.truncated = true;
+    } else if !status.success() && !reply.text.trim().is_empty() && !had_final {
+        reply.truncated = true;
     }
     if reply.text.trim().is_empty() {
         let said = if stderr.trim().is_empty() { format!("exit {status}") } else { last_lines(&stderr) };

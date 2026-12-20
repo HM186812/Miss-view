@@ -118,21 +118,18 @@ export function useAttachments(say: (text: string) => void) {
       }
       say(`🎬 ກຳລັງອ່ານວິດີໂອ ${i.name}…`);
       try {
-        const buf = await brain.attachVideo(i.path);
-        const blob = new Blob([buf], { type: videoMimeType(i.name) });
-        addedVideos.push(await extractVideoFramesFromBlob(blob, i.name, i.path, 6));
-      } catch {
-        // WebView2 couldn't decode this container/codec: try ffmpeg fallback in Rust.
+        // Primary: native Windows Media Foundation (with ffmpeg fallback) in Rust.
+        const native = await brain.attachVideoFrames(i.path, 6);
+        addedVideos.push(videoFromBackendFrames(native, i.name, i.path));
+      } catch (nativeErr) {
+        // Fallback: WebView2 <video> + <canvas> (e.g. WebM VP9/AV1).
         try {
-          const fallback = await brain.attachVideoFrames(i.path, 6);
-          addedVideos.push(videoFromBackendFrames(fallback, i.name, i.path));
-        } catch (err) {
-          const msg = String(err);
-          problems.push(
-            msg.includes("ffmpeg_missing")
-              ? `ເປີດວິດີໂອ ${i.name} ບໍ່ໄດ້: ຟໍແມັດນີ້ຕ້ອງໃຊ້ MP4/WebM ຫຼື ຕິດຕັ້ງ ffmpeg`
-              : `ເປີດວິດີໂອ ${i.name} ບໍ່ໄດ້: ໄຟລ໌ອາດເສຍ ຫຼື ຟໍແມັດບໍ່ຮອງຮັບ`,
-          );
+          const buf = await brain.attachVideo(i.path);
+          const blob = new Blob([buf], { type: videoMimeType(i.name) });
+          addedVideos.push(await extractVideoFramesFromBlob(blob, i.name, i.path, 6));
+        } catch (webErr) {
+          const detail = String(webErr || nativeErr).slice(0, 120);
+          problems.push(`ເປີດວິດີໂອ ${i.name} ບໍ່ໄດ້ (${detail})`);
         }
       }
     }

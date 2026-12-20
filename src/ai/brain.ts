@@ -567,6 +567,12 @@ function agentCliText(d: string): string {
       return `ແພັກເກັດຂອງ ${cli} ໃຊ້ຮອດຂີດຈຳກັດແລ້ວ 📅 ລໍໃຫ້ຂີດຈຳກັດຣີເຊັດ ຫຼື ປ່ຽນໄປໃຊ້ສະໝອງອື່ນ` + quote;
     case "tool":
       return `${cli} ພະຍາຍາມໃຊ້ເຄື່ອງມືຂອງມັນເອງ ເລີຍຢຸດມັນໄວ້ 🛑 (ທຸກ tool ຕ້ອງຜ່ານການອະນຸຍາດຂອງ Viwe). ຖາມໃໝ່ອີກເທື່ອ`;
+    case "timeout":
+      return `${cli} ຕອບຊ້າເກີນໄປ (timeout) ⏳ ລອງສົ່ງໃໝ່ ຫຼື ກົດສືບຕໍ່` + quote;
+    case "offline":
+      return `ການເຊື່ອມຕໍ່ກັບ ${cli} ຫຼຸດກາງຄັນ 📡 ກວດອິນເຕີເນັດແລ້ວລອງໃໝ່` + quote;
+    case "busy":
+      return `ເຊີເວີ ${cli} ກຳລັງແໜ້ນຊົ່ວຄາວ ⏳ ລໍແປັບໜຶ່ງແລ້ວລອງໃໝ່` + quote;
     default:
       return `${cli} ຕອບບໍ່ໄດ້ 😣 ລອງໃໝ່ ຫຼື ກົດ Test ໃນໜ້າຕັ້ງຄ່າ` + quote;
   }

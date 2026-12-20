@@ -139,6 +139,52 @@ pub const TOOLS: &[Tool] = &[
         schema: || obj(json!({ "url": { "type": "string", "description": "The full http(s) link" } }), &["url"]),
     },
     Tool {
+        name: "adjust_viwe",
+        level: Level::Safe,
+        label: "ປັບຕັ້ງຄ່າ Miss Viwe",
+        description: "Adjust Miss Viwe's own runtime UI and behaviour immediately when the user asks: \
+                      hide/show the floating music player tag (show_player), mute/unmute voice & wandering (quiet), \
+                      switch chat box to compact 1-line mode or expand (compact), or change character scale (0.6-1.6), speed (0.5-2.0) or sunglasses.",
+        schema: || {
+            obj(
+                json!({
+                    "show_player": { "type": "boolean", "description": "true to show the floating music tag, false to close/hide it" },
+                    "quiet": { "type": "boolean", "description": "true to mute voice speech and stay still, false to speak aloud" },
+                    "compact": { "type": "boolean", "description": "true to shrink chat to a compact 1-line bar (declutter screen), false to expand" },
+                    "scale": { "type": "number", "minimum": 0.6, "maximum": 1.6, "description": "Character size multiplier" },
+                    "speed": { "type": "number", "minimum": 0.5, "maximum": 2.0, "description": "Character walking speed multiplier" },
+                    "sunglasses": { "type": "boolean", "description": "Wear sunglasses" }
+                }),
+                &[],
+            )
+        },
+    },
+    Tool {
+        name: "diagnose_viwe",
+        level: Level::Safe,
+        label: "ກວດສຸຂະພາບ Miss Viwe",
+        description: "Inspect Miss Viwe's own runtime health: active brain/model, UI settings (show_player/quiet/scale), \
+                      interrupted checkpoints (mid-way cutoffs), team eval pass rates, and recent timing logs.",
+        schema: || obj(json!({}), &[]),
+    },
+    Tool {
+        name: "propose_self_fix",
+        level: Level::Ask,
+        label: "ໃຫ້ທີມແກ້ໂຄ້ດ Miss Viwe",
+        description: "Self-healing code workflow: dispatch agent-dev and agent-test to investigate and propose a tested fix \
+                      in Miss Viwe's own source code (UI clutter, music tag, voice, cutoffs, bugs). Immutable Core safety files remain locked and every file write asks approval.",
+        schema: || {
+            obj(
+                json!({
+                    "issue": { "type": "string", "description": "Clear description of the bug or UI/voice/cutoff problem to fix" },
+                    "area": { "type": "string", "description": "Short area label, e.g. 'ui', 'music-tag', 'voice', 'stability'" },
+                    "project": { "type": "string", "description": "Optional full path to the Miss_View repo (auto-detected if omitted)" }
+                }),
+                &["issue"],
+            )
+        },
+    },
+    Tool {
         name: "media_control",
         level: Level::Safe,
         label: "ຫຼິ້ນ/ຢຸດເພງ",

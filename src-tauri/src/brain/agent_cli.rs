@@ -516,6 +516,7 @@ pub fn error_detail(kind: &str, cli: Kind, said: &str) -> String {
 }
 
 /// Sort a failure from its message (stderr or an error event).
+/// Transient kinds (`timeout`, `offline`, `busy`) trigger automatic retry in `wait::is_transient`.
 pub fn classify(cli: Kind, said: &str) -> String {
     let l = said.to_lowercase();
     let any = |xs: &[&str]| xs.iter().any(|x| l.contains(x));
@@ -525,6 +526,16 @@ pub fn classify(cli: Kind, said: &str) -> String {
         "login"
     } else if any(&["usage limit", "rate limit", "quota", "429", "limit reached", "too many requests", "try again at", "resets"]) {
         "limit"
+    } else if any(&["timed out", "timeout", "etimedout", "deadline exceeded", "deadline_exceeded"]) {
+        "timeout"
+    } else if any(&["econnreset", "econnrefused", "enotfound", "ehostunreach", "socket hang up", "fetch failed",
+        "network error", "connection reset", "connection closed", "stream closed", "unexpected eof", "broken pipe", "dns"])
+    {
+        "offline"
+    } else if any(&["502", "503", "504", "529", "overloaded", "unavailable", "internal error", "bad gateway",
+        "temporarily", "try again later", "no answer"])
+    {
+        "busy"
     } else {
         "failed"
     };

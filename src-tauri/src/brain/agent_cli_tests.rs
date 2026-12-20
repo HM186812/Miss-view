@@ -162,6 +162,9 @@ fn failures_are_sorted_into_plain_kinds() {
     assert!(classify(Kind::CodexCli, "Not logged in").starts_with("login|Codex|"));
     assert!(classify(Kind::ClaudeCli, "Not logged in · Please run /login").starts_with("login|"));
     assert!(classify(Kind::CodexCli, "You've hit your usage limit. Try again at 4:12 PM.").starts_with("limit|Codex|"));
+    assert!(classify(Kind::Antigravity, "request timed out (DEADLINE_EXCEEDED)").starts_with("timeout|"));
+    assert!(classify(Kind::Antigravity, "fetch failed: ECONNRESET socket hang up").starts_with("offline|"));
+    assert!(classify(Kind::Antigravity, "HTTP 503 Service Unavailable - overloaded").starts_with("busy|"));
     assert!(classify(Kind::CodexCli, "exit code: 2").starts_with("failed|"));
     assert_eq!(error_detail("tool", Kind::CodexCli, "a\nb"), "tool|Codex|a b");
 }

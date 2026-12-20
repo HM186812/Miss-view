@@ -50,7 +50,11 @@ quick-xml = "0.42.0"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Foundation",
+  "Graphics_Imaging",
   "Media_Control",
+  "Media_Editing",
+  "Media_MediaProperties",
+  "Storage",
   "Storage_Streams",
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

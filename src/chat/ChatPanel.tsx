@@ -235,6 +235,13 @@ export function ChatPanel(props: Props) {
 
   // She is free and a message is waiting: send it.
   useEffect(() => {
+    const off = listen<boolean>("chat-compact-set", ({ payload }) => setCompact(!!payload));
+    return () => {
+      off.then((f) => f());
+    };
+  }, []);
+
+  useEffect(() => {
     if (busy) return;
     const next = nextQueued(turns);
     if (next) answer(next);

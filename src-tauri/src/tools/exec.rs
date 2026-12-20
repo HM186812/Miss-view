@@ -91,6 +91,9 @@ pub fn run(name: &str, input: &Value, ctx: &Ctx) -> Result<Output, String> {
             input.get("reset_brain").and_then(Value::as_bool).unwrap_or(false),
         )?),
         "agent_jobs" => text(crate::brain::agents::jobs_text(ctx.app)),
+        "adjust_viwe" => text(super::self_adapt::adjust_viwe(ctx.app, input)?),
+        "diagnose_viwe" => text(super::self_adapt::diagnose_viwe(ctx.app)?),
+        "propose_self_fix" => text(super::self_adapt::propose_self_fix(ctx.app, input)?),
         "get_news" => {
             let max = input.get("max").and_then(Value::as_u64).map(|n| n as usize);
             text(crate::news::get_news(ctx.app, s(input, "topic"), s(input, "query"), max)?)
