@@ -43,6 +43,7 @@ fn kind(provider: &str) -> Result<Kind, String> {
 fn status_args(k: Kind) -> &'static [&'static str] {
     match k {
         Kind::Antigravity => &["models"],
+        Kind::GeminiCli => &["--version"],
         Kind::ClaudeCli => &["auth", "status"],
         Kind::CodexCli => &["login", "status"],
     }
@@ -50,7 +51,7 @@ fn status_args(k: Kind) -> &'static [&'static str] {
 
 fn login_args(k: Kind) -> &'static [&'static str] {
     match k {
-        Kind::Antigravity => &[],
+        Kind::Antigravity | Kind::GeminiCli => &[],
         Kind::ClaudeCli => &["auth", "login"],
         Kind::CodexCli => &["login"],
     }
@@ -58,7 +59,7 @@ fn login_args(k: Kind) -> &'static [&'static str] {
 
 fn logout_args(k: Kind) -> &'static [&'static str] {
     match k {
-        Kind::Antigravity => &[],
+        Kind::Antigravity | Kind::GeminiCli => &[],
         Kind::ClaudeCli => &["auth", "logout"],
         Kind::CodexCli => &["logout"],
     }
@@ -270,9 +271,12 @@ async fn status(k: Kind) -> AccountStatus {
             plan: Some("Antigravity".into()),
         };
     }
+    if k == Kind::GeminiCli {
+        return gemini_cli_status();
+    }
     match quick(k, status_args(k)).await {
         Ok((ok, out, err)) => match k {
-            Kind::Antigravity => AccountStatus { installed: true, method: "none".into(), ..Default::default() },
+            Kind::Antigravity | Kind::GeminiCli => AccountStatus { installed: true, method: "none".into(), ..Default::default() },
             Kind::ClaudeCli => {
                 let s = parse_claude(&out, ok);
                 cli_accounts::sync_claude_live(&s);
@@ -373,6 +377,13 @@ pub async fn plan_login(app: AppHandle, state: State<'_, LoginState>, provider: 
     let k = kind(&provider)?;
     if k == Kind::Antigravity {
         return login_antigravity(app, state, None).await;
+    }
+    if k == Kind::GeminiCli {
+        let st = gemini_cli_status();
+        if st.logged_in {
+            return Ok(st);
+        }
+        return Err("ເປີດ Terminal ແລ້ວພິມ gemini ເພື່ອ login ດ້ວຍບັນຊີ Google ກ່ອນ, ແລ້ວກົດ ↻ ໃນໜ້ານີ້".into());
     }
     login_cli_other(app, state, k, None).await
 }
@@ -536,6 +547,14 @@ pub async fn cli_accounts(provider: String) -> Result<Vec<CliAccount>, String> {
             let st = status(Kind::ClaudeCli).await;
             Ok(cli_accounts::list_claude_accounts(st.email.as_deref(), st.plan.as_deref()))
         }
+        Kind::GeminiCli => {
+            let st = gemini_cli_status();
+            Ok(st
+                .email
+                .into_iter()
+                .map(|email| CliAccount { email, active: true, saved: false, plan: st.plan.clone() })
+                .collect())
+        }
     }
 }
 
@@ -550,6 +569,7 @@ pub async fn cli_account_switch(
     let k = kind(&provider)?;
     match k {
         Kind::Antigravity => google_account_switch(app, state, email).await,
+        Kind::GeminiCli => Ok(gemini_cli_status()),
         Kind::CodexCli => {
             if cli_accounts::activate_codex_account(&email)? {
                 let st = status(Kind::CodexCli).await;
@@ -586,7 +606,39 @@ pub async fn cli_account_remove(provider: String, email: String) -> Result<Accou
             cli_accounts::remove_cli_account("claude", &email)?;
             Ok(status(Kind::ClaudeCli).await)
         }
+        Kind::GeminiCli => Ok(gemini_cli_status()),
     }
+}
+
+fn gemini_cli_status() -> AccountStatus {
+    let home = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from);
+    let gdir = home.map(|h| h.join(".gemini"));
+    let has_oauth = gdir.as_ref().is_some_and(|d| d.join("oauth_creds.json").is_file());
+    let email = gdir
+        .as_ref()
+        .and_then(|d| std::fs::read_to_string(d.join("google_accounts.json")).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.get("active").and_then(Value::as_str).map(str::to_string))
+        .filter(|e| !e.trim().is_empty());
+    if has_oauth || email.is_some() {
+        return AccountStatus {
+            installed: true,
+            logged_in: true,
+            method: "plan".into(),
+            email,
+            plan: Some("Gemini CLI".into()),
+        };
+    }
+    if std::env::var("GEMINI_API_KEY").ok().is_some_and(|k| !k.trim().is_empty()) {
+        return AccountStatus {
+            installed: true,
+            logged_in: true,
+            method: "api".into(),
+            email: None,
+            plan: Some("API key".into()),
+        };
+    }
+    AccountStatus { installed: true, method: "none".into(), ..Default::default() }
 }
 
 #[tauri::command]
@@ -604,6 +656,12 @@ pub async fn plan_logout(provider: String) -> Result<AccountStatus, String> {
         super::agy_home::clear_active_in_index();
         super::agy_home::clear_auth(true).map_err(|e| e.to_string())?;
         return Ok(status(k).await);
+    }
+    if k == Kind::GeminiCli {
+        if let Some(home) = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from) {
+            let _ = std::fs::remove_file(home.join(".gemini").join("oauth_creds.json"));
+        }
+        return Ok(gemini_cli_status());
     }
     if k == Kind::CodexCli {
         let _ = cli_accounts::sync_codex_live(true);
@@ -650,8 +708,8 @@ mod tests {
 
     #[test]
     fn only_plan_brains_have_accounts() {
-        assert!(kind("antigravity").is_ok() && kind("claude-cli").is_ok() && kind("codex-cli").is_ok());
-        assert!(kind("gemini").is_err() && kind("gemini-cli").is_err());
+        assert!(kind("antigravity").is_ok() && kind("gemini-cli").is_ok() && kind("claude-cli").is_ok() && kind("codex-cli").is_ok());
+        assert!(kind("gemini").is_err());
         assert_eq!(login_args(Kind::ClaudeCli), &["auth", "login"]);
         assert_eq!(logout_args(Kind::CodexCli), &["logout"]);
     }

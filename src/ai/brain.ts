@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AttachInfo } from "../chat/attach";
+import type { BackendVideoFrames } from "../chat/video";
 
 /** Mirrors brain::Settings in Rust. The API key is never part of it. */
 export interface Settings {
@@ -31,6 +32,16 @@ export const SUBSCRIPTION_PRESETS: Preset[] = [
     needsKey: false,
     defaultModel: "gemini-pro-orchestrator-neon",
     modelHint: "gemini-pro-orchestrator-neon, gemini-4-neon-high, gemini-4-argon-high, gemini-3.8-flash-high",
+    group: "subscription",
+  },
+  {
+    id: "gemini-cli",
+    label: "Google Gemini (CLI)",
+    baseUrl: "local://gemini-cli",
+    needsKey: false,
+    defaultModel: "auto",
+    fallbackModels: ["auto", "gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.1-flash-lite"],
+    modelHint: "auto, gemini-2.5-pro, gemini-3.5-flash, gemini-3.1-flash-lite",
     group: "subscription",
   },
   {
@@ -110,6 +121,7 @@ export function isSubscription(provider: string): boolean {
 /** How to set each CLI up, shown under the provider list. */
 export const SUBSCRIPTION_SETUP: Record<string, string> = {
   "antigravity": "ຕິດຕັ້ງ Antigravity CLI (agy) ແລ້ວພິມ agy ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ Google ເທື່ອດຽວ.",
+  "gemini-cli": "ຕິດຕັ້ງ Gemini CLI (npm i -g @google/gemini-cli) ແລ້ວພິມ gemini ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ Google ເທື່ອດຽວ.",
   "claude-cli": "ຕິດຕັ້ງ Claude Code ແລ້ວພິມ claude ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ Claude ເທື່ອດຽວ.",
   "codex-cli": "ພິມ codex login ໃນ terminal ເພື່ອ login ດ້ວຍບັນຊີ ChatGPT ເທື່ອດຽວ.",
 };
@@ -365,6 +377,8 @@ export const brain = {
     replyTo: { user: string; reply: string } | null = null,
     /** Attach a live screenshot of the primary monitor with this message. */
     watchScreen = false,
+    /** Context note describing keyframes extracted from attached videos. */
+    videoNote = "",
   ) =>
     invoke<Reply>("chat_send", {
       text,
@@ -374,13 +388,19 @@ export const brain = {
       replyTo,
       monthStart: periodStarts().monthStart,
       watchScreen: watchScreen || null,
+      videoNote: videoNote || null,
     }),
-  /** Pick pictures and documents to attach (paths; empty if cancelled). */
+  /** Pick pictures, videos and documents to attach (paths; empty if cancelled). */
   attachPick: () => invoke<string[]>("attach_pick"),
   /** Check files before they are shown attached. */
   attachInfo: (paths: string[]) => invoke<AttachInfo[]>("attach_info", { paths }),
   /** A picture file's bytes. */
   attachImage: (path: string) => invoke<{ media_type: string; base64: string }>("attach_image", { path }),
+  /** Raw video bytes (ArrayBuffer) for keyframe extraction in the WebView. */
+  attachVideo: (path: string) => invoke<ArrayBuffer>("attach_video", { path }),
+  /** Fallback keyframe extraction via ffmpeg when WebView2 cannot decode a video. */
+  attachVideoFrames: (path: string, maxFrames?: number) =>
+    invoke<BackendVideoFrames>("attach_video_frames", { path, maxFrames: maxFrames ?? null }),
   /** true / false, or null when the model doesn't say. */
   canSee: () => invoke<boolean | null>("model_can_see").catch(() => null),
   /** What the saved model can do; null = unknown. */

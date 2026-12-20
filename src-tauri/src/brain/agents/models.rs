@@ -101,6 +101,7 @@ pub struct ProviderStatus {
 pub fn default_base_url(provider: &str) -> Option<&'static str> {
     Some(match provider {
         "antigravity" => "local://antigravity",
+        "gemini-cli" => "local://gemini-cli",
         "claude-cli" => "local://claude-cli",
         "codex-cli" => "local://codex-cli",
         "anthropic" => "https://api.anthropic.com/v1",
@@ -118,6 +119,7 @@ pub fn default_base_url(provider: &str) -> Option<&'static str> {
 pub fn default_model_for(provider: &str) -> &'static str {
     match provider {
         "antigravity" => "gemini-pro-orchestrator-neon",
+        "gemini-cli" => "auto",
         "claude-cli" | "codex-cli" => "default",
         "anthropic" => "claude-opus-5-5",
         "openai" => "gpt-5.4",
@@ -244,6 +246,7 @@ pub fn settings_from_override(
 pub fn providers_status() -> Vec<ProviderStatus> {
     let catalog: &[(&str, &str, &str)] = &[
         ("antigravity", "Google Antigravity (CLI)", "subscription"),
+        ("gemini-cli", "Google Gemini (CLI)", "subscription"),
         ("claude-cli", "Claude (Claude Code CLI)", "subscription"),
         ("codex-cli", "ChatGPT (Codex CLI)", "subscription"),
         ("anthropic", "Anthropic (Claude API)", "api"),

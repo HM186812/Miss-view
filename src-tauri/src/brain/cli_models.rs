@@ -22,15 +22,53 @@ pub fn parse_agy_models(out: &str) -> Vec<String> {
     ids
 }
 
-/// The picker's choices: "default" first, then what the CLI offers now.
-pub async fn models(kind: Kind) -> Vec<String> {
-    if kind != Kind::Antigravity {
-        return kind.models();
+/// `gemini --list-models` output: lines starting with a model id followed by ` (...)`.
+pub fn parse_gemini_models(out: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for line in out.lines() {
+        // Model headers start at column 0 (indented lines are Description / Context limit).
+        if line.starts_with(' ') || line.starts_with('\t') {
+            continue;
+        }
+        let Some((id, _rest)) = line.split_once(" (") else { continue };
+        let id = id.trim();
+        if id == "auto" {
+            if !ids.iter().any(|x| x == "auto") {
+                ids.push("auto".to_string());
+            }
+            continue;
+        }
+        if model_arg(id).as_deref() == Some(id) && !ids.iter().any(|x| x == id) {
+            ids.push(id.to_string());
+        }
     }
-    match agy_models().await {
-        Some(live) if !live.is_empty() => std::iter::once("default".to_string()).chain(live).collect(),
+    ids
+}
+
+/// The picker's choices: live list for Antigravity and Gemini CLI, built-in fallback otherwise.
+pub async fn models(kind: Kind) -> Vec<String> {
+    match kind {
+        Kind::Antigravity => match agy_models().await {
+            Some(live) if !live.is_empty() => std::iter::once("default".to_string()).chain(live).collect(),
+            _ => kind.models(),
+        },
+        Kind::GeminiCli => match gemini_models().await {
+            Some(live) if !live.is_empty() => live,
+            _ => kind.models(),
+        },
         _ => kind.models(),
     }
+}
+
+async fn gemini_models() -> Option<Vec<String>> {
+    let (exe, mut args) = program(Kind::GeminiCli)?;
+    args.push("--list-models".into());
+    let mut cmd = tokio::process::Command::new(exe);
+    cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let out = tokio::time::timeout(LIST_TIMEOUT, cmd.output()).await.ok()?.ok()?;
+    out.status.success().then(|| parse_gemini_models(&String::from_utf8_lossy(&out.stdout)))
 }
 
 async fn agy_models() -> Option<Vec<String>> {
@@ -63,6 +101,15 @@ mod tests {
                    \n";
         assert_eq!(parse_agy_models(out), ["gemini-4-neon-high", "gemini-pro-orchestrator-neon", "claude-opus-5-5-high"]);
         assert!(parse_agy_models("Not signed in").is_empty());
+    }
+
+    #[test]
+    fn reads_gemini_models() {
+        let out = "Available Gemini Models:\n\n\
+                   auto (Auto)\n  Description: Let Gemini CLI decide\n\n\
+                   gemini-2.5-pro (gemini-2.5-pro)\n  Context limit: 1M\n\n\
+                   gemini-3.5-flash (gemini-3.5-flash)\n";
+        assert_eq!(parse_gemini_models(out), ["auto", "gemini-2.5-pro", "gemini-3.5-flash"]);
     }
 
     /// Real CLI: `cargo test --lib real_agy_models -- --ignored --nocapture`

@@ -17,7 +17,7 @@ fn ids_round_trip_and_api_providers_are_not_subscriptions() {
     for id in IDS {
         assert!(is_subscription(id));
     }
-    for id in ["anthropic", "gemini", "gemini-cli", "ollama", "openai", ""] {
+    for id in ["anthropic", "gemini", "ollama", "openai", ""] {
         assert!(!is_subscription(id), "{id}");
     }
 }

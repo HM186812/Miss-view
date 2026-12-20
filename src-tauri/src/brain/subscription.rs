@@ -55,11 +55,16 @@ impl Provider for SubscriptionProvider {
         let dir = RunDir::new()?;
         let files = RunFiles::in_dir(&dir.0);
         std::fs::write(&files.system, agent_cli::system_text(&req))?;
+        if self.kind == Kind::GeminiCli {
+            std::fs::write(&files.policy, agent_cli::GEMINI_DENY_ALL)?;
+        }
         let has_tools = !req.tools.is_empty();
         // Antigravity: a clean home, so it doesn't start the user's MCP servers,
         // plugins and hooks on every message (see agy_home.rs).
+        // Gemini CLI: GEMINI_SYSTEM_MD replaces its coding-agent system prompt.
         let env = match self.kind {
             Kind::Antigravity => super::agy_home::prepare().map(|h| super::agy_home::env(&h)).unwrap_or_default(),
+            Kind::GeminiCli => agent_cli::env(self.kind, &files),
             _ => Vec::new(),
         };
         let mut stdin = agent_cli::stdin_text(self.kind, &req);
@@ -86,7 +91,7 @@ impl Provider for SubscriptionProvider {
                         stdin = super::cli_images::claude_stdin(&stdin, &images);
                     }
                     Kind::CodexCli => super::cli_images::codex_args(&mut args, &dir.0, &images)?,
-                    Kind::Antigravity => {}
+                    Kind::Antigravity | Kind::GeminiCli => {}
                 }
             }
             let run = Run { kind: self.kind, program, args, env, dir: dir.0.clone(), stdin, quiet: self.quiet };

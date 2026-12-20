@@ -3,7 +3,7 @@ import { SUBSCRIPTION_PRESETS, SUBSCRIPTION_SETUP, accountText, defaultSettings,
 
 describe("monthly-plan brains", () => {
   it("match the Rust ids and need no key or URL", () => {
-    expect(SUBSCRIPTION_PRESETS.map((p) => p.id)).toEqual(["antigravity", "claude-cli", "codex-cli"]);
+    expect(SUBSCRIPTION_PRESETS.map((p) => p.id)).toEqual(["antigravity", "gemini-cli", "claude-cli", "codex-cli"]);
     for (const p of SUBSCRIPTION_PRESETS) {
       expect(p.needsKey).toBe(false);
       expect(p.group).toBe("subscription");
@@ -13,9 +13,10 @@ describe("monthly-plan brains", () => {
     }
     expect(presetOf("codex-cli").label).toContain("Codex");
     expect(isSubscription("antigravity")).toBe(true);
+    expect(isSubscription("gemini-cli")).toBe(true);
     expect(isSubscription("claude-cli")).toBe(true);
     expect(isSubscription("anthropic")).toBe(false);
-    expect(isSubscription("gemini-cli")).toBe(false);
+    expect(isSubscription("gemini")).toBe(false);
   });
 
   it("explain each failure in Lao", () => {
