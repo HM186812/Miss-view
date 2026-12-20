@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "Miss_Viwe"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "anyhow",
  "async-trait",
